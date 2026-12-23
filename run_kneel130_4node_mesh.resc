@@ -1,0 +1,24 @@
+# Renode 4-Node Multi-Hop BLE Mesh Launch Script (KNEEL-130 + Silicon Labs Cortex-M33)
+# Topology: Watch 1 (ADHF) & Watch 2 (Sepsis) [G0] -> Relay 3 [Dedup+TTL] -> Gateway 4 [G1]
+
+mach create "sentinel_watch_1"
+machine LoadPlatformDescription @kneel130_silabs_board.repl
+showAnalyzer usart0
+sysbus LoadELF @kneel130_mesh_watch1.elf
+
+mach create "sentinel_watch_2"
+machine LoadPlatformDescription @kneel130_silabs_board.repl
+showAnalyzer usart0
+sysbus LoadELF @kneel130_mesh_watch2.elf
+
+mach create "sentinel_relay_3"
+machine LoadPlatformDescription @kneel130_silabs_board.repl
+showAnalyzer usart0
+sysbus LoadELF @kneel130_mesh_relay.elf
+
+mach create "sentinel_gateway_4"
+machine LoadPlatformDescription @kneel130_silabs_board.repl
+showAnalyzer usart0
+sysbus LoadELF @kneel130_mesh_gw.elf
+
+start

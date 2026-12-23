@@ -34,8 +34,11 @@ jobs:
         run: |
           set -euo pipefail
           RENODE_URL=$(curl -fsSL https://api.github.com/repos/renode/renode/releases/latest \
-            | jq -r '.assets[] | select(.name | test("linux-portable-dotnet\\.tar\\.gz$")) | .browser_download_url' \
+            | jq -r '.assets[] | select(.name | test("linux-portable\\.tar\\.gz$")) | .browser_download_url' \
             | head -n 1)
+          if [ -z "${RENODE_URL}" ]; then
+            RENODE_URL="https://dl.antmicro.com/projects/renode/builds/renode-latest.linux-portable.tar.gz"
+          fi
           mkdir -p "${HOME}/renode_portable"
           curl -fsSL "${RENODE_URL}" | tar -xz --strip-components=1 -C "${HOME}/renode_portable"
           echo "${HOME}/renode_portable" >> "${GITHUB_PATH}"
@@ -43,22 +46,27 @@ jobs:
           python3 -m pip install -r "${HOME}/renode_portable/tests/requirements.txt" -q
           "${HOME}/renode_portable/renode" --version
 
-      - name: Normalize Renode .repl path & verify linker script
+      - name: Normalize Renode .repl path for Linux runner
         run: |
           set -euo pipefail
           ABS_PY="$(pwd)/kneel130_spi_peripheral.py"
           python3 -c "from pathlib import Path; import re; p=Path('kneel130_silabs_board.repl'); p.write_text(re.sub(r'filename:\s*\"[^\"]*kneel130_spi_peripheral\.py\"', 'filename: \"${ABS_PY}\"', p.read_text()))"
+          cat kneel130_silabs_board.repl
 
-      - name: Compile KNEEL-130 Cortex-M33 C firmware binaries
+      - name: Compile all 7 KNEEL-130 Cortex-M33 C firmware binaries
         run: |
           set -euo pipefail
           CFLAGS="-mcpu=cortex-m33 -mthumb -O2 -Wall -Wextra -nostdlib -T link.ld"
           arm-none-eabi-gcc ${CFLAGS} -o kneel130_demo.elf kneel130_driver.c
-          arm-none-eabi-gcc ${CFLAGS} -DKNEEL_ROLE_WATCH -o kneel130_watch.elf kneel130_driver.c
-          arm-none-eabi-gcc ${CFLAGS} -DKNEEL_ROLE_GATEWAY -o kneel130_gateway.elf kneel130_driver.c
-          ls -lh kneel130_demo.elf kneel130_watch.elf kneel130_gateway.elf
+          arm-none-eabi-gcc ${CFLAGS} -DKNEEL_ROLE_WATCH       -o kneel130_watch.elf       kneel130_driver.c
+          arm-none-eabi-gcc ${CFLAGS} -DKNEEL_ROLE_GATEWAY     -o kneel130_gateway.elf     kneel130_driver.c
+          arm-none-eabi-gcc ${CFLAGS} -DKNEEL_ROLE_MESH_WATCH1 -o kneel130_mesh_watch1.elf kneel130_driver.c
+          arm-none-eabi-gcc ${CFLAGS} -DKNEEL_ROLE_MESH_WATCH2 -o kneel130_mesh_watch2.elf kneel130_driver.c
+          arm-none-eabi-gcc ${CFLAGS} -DKNEEL_ROLE_MESH_RELAY  -o kneel130_mesh_relay.elf  kneel130_driver.c
+          arm-none-eabi-gcc ${CFLAGS} -DKNEEL_ROLE_MESH_GW     -o kneel130_mesh_gw.elf     kneel130_driver.c
+          ls -lh kneel130_*.elf
 
-      - name: Run Renode Robot Framework CI suite
+      - name: Run Renode Robot Framework 4-test CI suite
         env:
           KNEEL_BLE_MESH_PKT: "0"
         run: |
@@ -76,6 +84,4 @@ jobs:
             ci_results/report.html
             ci_results/log.html
             ci_results/robot_output.xml
-            kneel130_demo.elf
-            kneel130_watch.elf
-            kneel130_gateway.elf
+            kneel130_*.elf
