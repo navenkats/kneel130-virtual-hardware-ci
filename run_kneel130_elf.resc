@@ -1,0 +1,5 @@
+mach create "sentinel_node_1"
+machine LoadPlatformDescription @kneel130_silabs_board.repl
+showAnalyzer usart0
+sysbus LoadELF @kneel130_demo.elf
+start

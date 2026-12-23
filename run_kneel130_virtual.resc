@@ -1,0 +1,14 @@
+mach create "sentinel_node_1"
+machine LoadPlatformDescription @kneel130_silabs_board.repl
+showAnalyzer usart0
+echo "=== KNEEL-130 + Silicon Labs Virtual Hardware Live Smoke Test ==="
+echo "1. Reading KNEEL-130 CHIP_ID (expect 0x4B4E0130):"
+sysbus ReadDoubleWord 0x50090000
+echo "2. Activating SPAD optical window & testing OPT_SYNC guard:"
+sysbus WriteDoubleWord 0x50090010 0x01
+sysbus WriteDoubleWord 0x50090004 0x03
+echo "3. Closing SPAD window & firing 3-Ch BLE ADV_NONCONN_IND burst:"
+sysbus WriteDoubleWord 0x50090010 0x00
+sysbus WriteDoubleWord 0x50090004 0x03
+echo "4. Reading KNEEL-130 STATUS (expect 0x00000014):"
+sysbus ReadDoubleWord 0x50090008

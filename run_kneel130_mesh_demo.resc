@@ -1,0 +1,11 @@
+mach create "sentinel_watch_1"
+machine LoadPlatformDescription @kneel130_silabs_board.repl
+showAnalyzer usart0
+sysbus LoadELF @kneel130_watch.elf
+
+mach create "sentinel_gateway_2"
+machine LoadPlatformDescription @kneel130_silabs_board.repl
+showAnalyzer usart0
+sysbus LoadELF @kneel130_gateway.elf
+
+start
