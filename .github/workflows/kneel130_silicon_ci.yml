@@ -94,6 +94,7 @@ jobs:
     if: needs.detect-inputs.outputs.run_klayout_job == 'true'
     container:
       image: hpretl/iic-osic-tools:2026.10
+      options: --user root
     steps:
       - uses: actions/checkout@v7
         with:
