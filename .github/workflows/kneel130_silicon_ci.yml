@@ -105,9 +105,23 @@ jobs:
       - name: Verify IHP SG13G2 PDK & KLayout
         run: |
           set -euo pipefail
-          export PDK_ROOT="${PDK_ROOT:-/foss/pdks}"
-          export PDK="ihp-sg13g2"
-          klayout -v
+          for d in /foss/tools/bin /foss/tools/sak /foss/tools/klayout /foss/tools/magic/bin /foss/tools/netgen/bin /foss/tools/ngspice/bin; do
+            if [ -d "$d" ]; then echo "$d" >> "${GITHUB_PATH}"; export PATH="$d:${PATH}"; fi
+          done
+          KLAYOUT_BIN="$(command -v klayout || find /foss /usr -maxdepth 5 -type f -name klayout -executable 2>/dev/null | head -n 1 || true)"
+          if [ -z "${KLAYOUT_BIN}" ]; then
+            echo "::error::klayout not found"; echo "PATH=${PATH}"; ls -la /foss/tools 2>/dev/null || true; exit 127
+          fi
+          KLAYOUT_DIR="$(dirname "${KLAYOUT_BIN}")"
+          echo "${KLAYOUT_DIR}" >> "${GITHUB_PATH}"; export PATH="${KLAYOUT_DIR}:${PATH}"
+          if [ -d /foss/tools/klayout ]; then
+            LD_NEW="/foss/tools/klayout${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+            export LD_LIBRARY_PATH="${LD_NEW}"; echo "LD_LIBRARY_PATH=${LD_NEW}" >> "${GITHUB_ENV}"
+          fi
+          export PDK_ROOT="${PDK_ROOT:-/foss/pdks}"; export PDK="ihp-sg13g2"
+          echo "PDK_ROOT=${PDK_ROOT}" >> "${GITHUB_ENV}"; echo "PDK=${PDK}" >> "${GITHUB_ENV}"
+          echo "KLAYOUT_BIN=${KLAYOUT_BIN}"; command -v python3; python3 --version
+          klayout -v || { ldd "${KLAYOUT_BIN}" || true; exit 1; }
           test -f "${PDK_ROOT}/${PDK}/libs.tech/klayout/tech/drc/run_drc.py"
           test -f "${PDK_ROOT}/${PDK}/libs.tech/klayout/tech/lvs/run_lvs.py"
       - name: Run batch KLayout DRC & strict LVS
@@ -115,26 +129,26 @@ jobs:
           DRC_MODE: ${{ github.event.inputs.drc_mode || 'maximal' }}
         run: |
           set -euo pipefail
-          export PDK_ROOT="${PDK_ROOT:-/foss/pdks}"
-          export PDK="ihp-sg13g2"
           DRC_SCRIPT="${PDK_ROOT}/${PDK}/libs.tech/klayout/tech/drc/run_drc.py"
           LVS_SCRIPT="${PDK_ROOT}/${PDK}/libs.tech/klayout/tech/lvs/run_lvs.py"
-          OUT_DIR="$(pwd)/physical_ci_results"
-          mkdir -p "${OUT_DIR}"
+          OUT_DIR="$(pwd)/physical_ci_results"; mkdir -p "${OUT_DIR}"
           MIN_FLAG="--minimum_drc"
           if ! python3 "${DRC_SCRIPT}" --help 2>&1 | grep -q -- "--minimum_drc"; then MIN_FLAG="--precheck_drc"; fi
           shopt -s nullglob
           gds_files=(silicon/gds/*.gds silicon/gds/*.gds.gz)
           if [ ${#gds_files[@]} -eq 0 ]; then
             echo "## Stage 4 KLayout SG13G2 Check: TOOLCHAIN_SMOKE_ONLY" >> "${GITHUB_STEP_SUMMARY}"
-            python3 - <<'PY'
-          import klayout.db as db
-          ly = db.Layout()
-          ly.dbu = 0.001
+            cat <<'PY' > "${OUT_DIR}/make_smoke.py"
+          try:
+              import klayout.db as db
+          except ImportError:
+              import pya as db
+          ly = db.Layout(); ly.dbu = 0.001
           top = ly.create_cell("smoke_m1_rect")
           top.shapes(ly.layer(8, 0)).insert(db.Box(0, 0, 2000, 2000))
           ly.write("physical_ci_results/smoke_m1_rect.gds")
           PY
+            if python3 -c "import klayout.db" 2>/dev/null; then python3 "${OUT_DIR}/make_smoke.py"; else klayout -b -zz -r "${OUT_DIR}/make_smoke.py"; fi
             python3 "${DRC_SCRIPT}" --path="${OUT_DIR}/smoke_m1_rect.gds" --topcell="smoke_m1_rect" --run_dir="${OUT_DIR}/drc_smoke" --mp="$(nproc)" "${MIN_FLAG}" --no_density
             exit 0
           fi
