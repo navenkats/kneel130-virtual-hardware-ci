@@ -95,6 +95,9 @@ jobs:
     container:
       image: hpretl/iic-osic-tools:2026.10
       options: --user root
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
         with:
