@@ -136,7 +136,14 @@ module kneel130_spi_optsync (
     wire wr_sw_reset = spi_wr_valid && (spi_wr_addr == ADDR_CTRL) && spi_wr_data[2];
 
     always @(posedge clk or negedge sys_rst_n) begin
-        if (!sys_rst_n || wr_sw_reset) begin
+        if (!sys_rst_n) begin
+            opt_sync_en <= 1'b1; cq_gate <= 3'd0; sw_spad_win <= 1'b0; ch_mask <= 3'b111;
+            mesh_tx_reg <= 32'd0; rx_data_reg <= 32'd0; rx_meta_reg <= 32'd0; tx_meta_reg <= 32'd0;
+            node_cfg_reg <= DEFAULT_NODE_CFG; rx_valid <= 1'b0; last_rx_valid <= 1'b0; last_rx_key <= 40'd0;
+            burst_count <= 4'd0; opt_collision <= 1'b0; tx_busy_cnt <= 4'd0;
+            tx_cnt <= 8'd0; rx_cnt <= 8'd0; fwd_cnt <= 8'd0; dedup_drops <= 8'd0;
+            tx_go_pulse_o <= 1'b0; clear_air_pulse_o <= 1'b0;
+        end else if (wr_sw_reset) begin
             opt_sync_en <= 1'b1; cq_gate <= 3'd0; sw_spad_win <= 1'b0; ch_mask <= 3'b111;
             mesh_tx_reg <= 32'd0; rx_data_reg <= 32'd0; rx_meta_reg <= 32'd0; tx_meta_reg <= 32'd0;
             node_cfg_reg <= DEFAULT_NODE_CFG; rx_valid <= 1'b0; last_rx_valid <= 1'b0; last_rx_key <= 40'd0;
