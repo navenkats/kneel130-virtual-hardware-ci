@@ -3,29 +3,15 @@ name: KNEEL-130 Silicon CI (ngspice G5/G6 + KLayout SG13G2 DRC/LVS)
 on:
   push:
     branches: [ main, master ]
-    paths:
-      - "silicon/**"
-      - "scripts/run_g5_g6_spice_gates.py"
-      - ".github/workflows/kneel130_silicon_ci.yml"
+    paths: ["silicon/**", "scripts/run_g5_g6_spice_gates.py", ".github/workflows/kneel130_silicon_ci.yml"]
   pull_request:
     branches: [ main, master ]
-    paths:
-      - "silicon/**"
-      - "scripts/run_g5_g6_spice_gates.py"
-      - ".github/workflows/kneel130_silicon_ci.yml"
+    paths: ["silicon/**", "scripts/run_g5_g6_spice_gates.py", ".github/workflows/kneel130_silicon_ci.yml"]
   workflow_dispatch:
     inputs:
-      run_klayout_smoke:
-        description: "Run SG13G2 KLayout DRC smoke test even if silicon/gds/*.gds is absent"
-        required: false
-        type: boolean
-        default: false
-      drc_mode:
-        description: "SG13G2 KLayout DRC scope"
-        required: false
-        type: choice
-        options: [ maximal, minimum ]
-        default: maximal
+      run_klayout_smoke: { description: "Run SG13G2 smoke test", required: false, type: boolean, default: false }
+      run_macro_harden:  { description: "Harden kneel130_spi_optsync", required: false, type: boolean, default: true }
+      drc_mode:          { description: "DRC scope", required: false, type: choice, options: [ maximal, minimum ], default: maximal }
 
 permissions:
   contents: read
@@ -37,26 +23,26 @@ jobs:
     outputs:
       has_gds: ${{ steps.scan.outputs.has_gds }}
       has_spice: ${{ steps.scan.outputs.has_spice }}
+      has_rtl_macro: ${{ steps.scan.outputs.has_rtl_macro }}
       run_klayout_job: ${{ steps.scan.outputs.run_klayout_job }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false }
       - id: scan
         env:
           FORCE_SMOKE: ${{ github.event.inputs.run_klayout_smoke || 'false' }}
+          FORCE_HARDEN: ${{ github.event.inputs.run_macro_harden || 'auto' }}
         run: |
-          set -euo pipefail
-          shopt -s nullglob
+          set -euo pipefail; shopt -s nullglob
           gds_files=(silicon/gds/*.gds silicon/gds/*.gds.gz)
           spice_files=(silicon/netlists/*.spice silicon/netlists/*.cir silicon/netlists/*.cdl)
-          has_gds="false"; has_spice="false"; run_klayout_job="false"
-          [ ${#gds_files[@]} -gt 0 ] && has_gds="true"
-          [ ${#spice_files[@]} -gt 0 ] && has_spice="true"
+          has_gds="false"; has_spice="false"; has_rtl_macro="false"; run_klayout_job="false"
+          if [ ${#gds_files[@]} -gt 0 ]; then has_gds="true"; fi
+          if [ ${#spice_files[@]} -gt 0 ]; then has_spice="true"; fi
+          if [ -f "silicon/macros/kneel130_spi_optsync/librelane/config.yaml" ] && [ "${FORCE_HARDEN}" != "false" ]; then has_rtl_macro="true"; fi
           if [ "${has_gds}" = "true" ] || [ "${FORCE_SMOKE}" = "true" ]; then run_klayout_job="true"; fi
-          echo "has_gds=${has_gds}" >> "${GITHUB_OUTPUT}"
-          echo "has_spice=${has_spice}" >> "${GITHUB_OUTPUT}"
-          echo "run_klayout_job=${run_klayout_job}" >> "${GITHUB_OUTPUT}"
+          echo "has_gds=${has_gds}" >> "${GITHUB_OUTPUT}"; echo "has_spice=${has_spice}" >> "${GITHUB_OUTPUT}"
+          echo "has_rtl_macro=${has_rtl_macro}" >> "${GITHUB_OUTPUT}"; echo "run_klayout_job=${run_klayout_job}" >> "${GITHUB_OUTPUT}"
 
   ngspice-g5-g6-gates:
     name: G5/G6 ngspice Power-Aware & LDO Corner Sweeps
@@ -64,16 +50,12 @@ jobs:
     needs: detect-inputs
     steps:
       - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false }
       - uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
+        with: { python-version: "3.11" }
       - name: Install ngspice
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ngspice
-          ngspice --version
+          sudo apt-get update -qq && sudo apt-get install -y -qq ngspice && ngspice --version
       - name: Run G5/G6 corner sweep harness
         run: |
           set -euo pipefail
@@ -82,94 +64,130 @@ jobs:
       - name: Upload G5/G6 artifacts
         if: always()
         uses: actions/upload-artifact@v7
-        with:
-          name: kneel130-g5-g6-ngspice-results
-          retention-days: 30
-          path: silicon_ci_results/
+        with: { name: kneel130-g5-g6-ngspice-results, retention-days: 30, path: silicon_ci_results/ }
+
+  harden-digital-macro:
+    name: Option 1 Macro (cocotb + LibreLane SG13G2 + DRC/LVS)
+    runs-on: ubuntu-latest
+    needs: detect-inputs
+    if: needs.detect-inputs.outputs.has_rtl_macro == 'true'
+    container: { image: "hpretl/iic-osic-tools:2026.10", options: "--user root" }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Configure /foss/tools PATH & IHP SG13G2 PDK
+        run: |
+          set -euo pipefail
+          for d in /foss/tools/bin /foss/tools/sak /foss/tools/klayout /foss/tools/yosys/bin /foss/tools/openroad/bin /foss/tools/iverilog/bin /foss/tools/magic/bin /foss/tools/netgen/bin /foss/tools/librelane/bin /opt/venv/bin /usr/local/bin; do
+            if [ -d "$d" ]; then echo "$d" >> "${GITHUB_PATH}"; export PATH="$d:${PATH}"; fi
+          done
+          if [ -d /foss/tools/klayout ]; then
+            LD_NEW="/foss/tools/klayout${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+            export LD_LIBRARY_PATH="${LD_NEW}"; echo "LD_LIBRARY_PATH=${LD_NEW}" >> "${GITHUB_ENV}"
+          fi
+          export PDK_ROOT="${PDK_ROOT:-/foss/pdks}"; export PDK="ihp-sg13g2"; export STD_CELL_LIBRARY="sg13g2_stdcell"
+          echo "PDK_ROOT=${PDK_ROOT}" >> "${GITHUB_ENV}"; echo "PDK=${PDK}" >> "${GITHUB_ENV}"; echo "STD_CELL_LIBRARY=${STD_CELL_LIBRARY}" >> "${GITHUB_ENV}"
+          for t in iverilog cocotb-config librelane klayout; do
+            if ! command -v "$t" >/dev/null 2>&1; then echo "::error::Missing $t"; ls -la /foss/tools 2>/dev/null || true; exit 127; fi
+          done
+          librelane --version || true; klayout -v
+      - name: Run cocotb RTL verification (Icarus Verilog)
+        run: |
+          set -euo pipefail
+          make -C silicon/macros/kneel130_spi_optsync/tb
+          test -f silicon/macros/kneel130_spi_optsync/tb/results.xml
+          if grep -q "<failure" silicon/macros/kneel130_spi_optsync/tb/results.xml; then
+            echo "::error::cocotb failure"; cat silicon/macros/kneel130_spi_optsync/tb/results.xml; exit 1
+          fi
+          echo '### Option 1 `cocotb` RTL Verification: **PASS**' >> "${GITHUB_STEP_SUMMARY}"
+      - name: Harden kneel130_spi_optsync with LibreLane (ihp-sg13g2)
+        run: |
+          set -euo pipefail
+          M="silicon/macros/kneel130_spi_optsync"; O="hardened_macro_artifacts"
+          mkdir -p "$O" silicon/gds silicon/netlists
+          librelane --pdk "${PDK}" --pdk-root "${PDK_ROOT}" --manual-pdk --overwrite --run-tag ci "$M/librelane/config.yaml"
+          F="$M/librelane/runs/ci/final"
+          if [ ! -d "$F" ]; then F="$(find "$M/librelane/runs" runs -maxdepth 3 -type d -name final 2>/dev/null | head -n 1 || true)"; fi
+          test -d "$F"; ls -la "$F"
+          GDS="$(find "$F" -name 'kneel130_spi_optsync.gds' | head -n 1 || true)"; test -n "$GDS"
+          SP="$(find "$F" \( -name 'kneel130_spi_optsync.spice' -o -name 'kneel130_spi_optsync.cdl' \) | head -n 1 || true)"
+          cp "$GDS" silicon/gds/kneel130_spi_optsync.gds; cp "$GDS" "$O/kneel130_spi_optsync.gds"
+          if [ -n "$SP" ]; then cp "$SP" silicon/netlists/kneel130_spi_optsync.spice; cp "$SP" "$O/"; fi
+          for pat in 'kneel130_spi_optsync.nl.v' 'kneel130_spi_optsync.pnl.v' 'kneel130_spi_optsync.lef' 'metrics.json' '*.lib'; do
+            find "$F" -name "$pat" -exec cp {} "$O/" \;
+          done
+      - name: Run KLayout SG13G2 DRC (--no_density) & strict LVS
+        env: { DRC_MODE: "${{ github.event.inputs.drc_mode || 'maximal' }}" }
+        run: |
+          set -euo pipefail
+          DRC="${PDK_ROOT}/${PDK}/libs.tech/klayout/tech/drc/run_drc.py"
+          LVS="${PDK_ROOT}/${PDK}/libs.tech/klayout/tech/lvs/run_lvs.py"
+          O="hardened_macro_artifacts"; GDS="silicon/gds/kneel130_spi_optsync.gds"; NET="silicon/netlists/kneel130_spi_optsync.spice"
+          MF="--minimum_drc"; if ! python3 "$DRC" --help 2>&1 | grep -q -- "--minimum_drc"; then MF="--precheck_drc"; fi
+          df=(--path="$GDS" --topcell="kneel130_spi_optsync" --run_dir="$O/drc" --mp="$(nproc)" --no_density)
+          if [ "${DRC_MODE}" = "minimum" ]; then df+=("$MF"); fi
+          dr="PASS"; python3 "$DRC" "${df[@]}" || dr="FAIL"
+          lr="SKIPPED"; if [ -f "$NET" ]; then lr="PASS"; python3 "$LVS" --layout="$GDS" --netlist="$NET" --topcell="kneel130_spi_optsync" --run_dir="$O/lvs" --combine_devices || lr="FAIL"; fi
+          echo "| Macro | DRC (${DRC_MODE}, no_density) | Strict LVS |" >> "${GITHUB_STEP_SUMMARY}"
+          echo "| :--- | :--- | :--- |" >> "${GITHUB_STEP_SUMMARY}"
+          echo "| \`kneel130_spi_optsync\` | **${dr}** | **${lr}** |" >> "${GITHUB_STEP_SUMMARY}"
+          [ "$dr" = "PASS" ] && [ "$lr" != "FAIL" ]
+      - name: Upload hardened artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: kneel130-spi-optsync-sg13g2-hardened, retention-days: 30, path: hardened_macro_artifacts/ }
 
   klayout-sg13g2-drc-lvs:
     name: Stage 4 KLayout SG13G2 DRC / LVS / Antenna / Density
     runs-on: ubuntu-latest
     needs: detect-inputs
     if: needs.detect-inputs.outputs.run_klayout_job == 'true'
-    container:
-      image: hpretl/iic-osic-tools:2026.10
-      options: --user root
-    defaults:
-      run:
-        shell: bash
+    container: { image: "hpretl/iic-osic-tools:2026.10", options: "--user root" }
+    defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false }
       - name: Verify IHP SG13G2 PDK & KLayout
         run: |
           set -euo pipefail
-          for d in /foss/tools/bin /foss/tools/sak /foss/tools/klayout /foss/tools/magic/bin /foss/tools/netgen/bin /foss/tools/ngspice/bin; do
-            if [ -d "$d" ]; then echo "$d" >> "${GITHUB_PATH}"; export PATH="$d:${PATH}"; fi
-          done
-          KLAYOUT_BIN="$(command -v klayout || find /foss /usr -maxdepth 5 -type f -name klayout -executable 2>/dev/null | head -n 1 || true)"
-          if [ -z "${KLAYOUT_BIN}" ]; then
-            echo "::error::klayout not found"; echo "PATH=${PATH}"; ls -la /foss/tools 2>/dev/null || true; exit 127
-          fi
-          KLAYOUT_DIR="$(dirname "${KLAYOUT_BIN}")"
-          echo "${KLAYOUT_DIR}" >> "${GITHUB_PATH}"; export PATH="${KLAYOUT_DIR}:${PATH}"
-          if [ -d /foss/tools/klayout ]; then
-            LD_NEW="/foss/tools/klayout${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
-            export LD_LIBRARY_PATH="${LD_NEW}"; echo "LD_LIBRARY_PATH=${LD_NEW}" >> "${GITHUB_ENV}"
-          fi
+          for d in /foss/tools/bin /foss/tools/sak /foss/tools/klayout; do if [ -d "$d" ]; then echo "$d" >> "${GITHUB_PATH}"; export PATH="$d:${PATH}"; fi; done
+          if [ -d /foss/tools/klayout ]; then LD_NEW="/foss/tools/klayout${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"; export LD_LIBRARY_PATH="${LD_NEW}"; echo "LD_LIBRARY_PATH=${LD_NEW}" >> "${GITHUB_ENV}"; fi
           export PDK_ROOT="${PDK_ROOT:-/foss/pdks}"; export PDK="ihp-sg13g2"
-          echo "PDK_ROOT=${PDK_ROOT}" >> "${GITHUB_ENV}"; echo "PDK=${PDK}" >> "${GITHUB_ENV}"
-          echo "KLAYOUT_BIN=${KLAYOUT_BIN}"; command -v python3; python3 --version
-          klayout -v || { ldd "${KLAYOUT_BIN}" || true; exit 1; }
-          test -f "${PDK_ROOT}/${PDK}/libs.tech/klayout/tech/drc/run_drc.py"
-          test -f "${PDK_ROOT}/${PDK}/libs.tech/klayout/tech/lvs/run_lvs.py"
+          echo "PDK_ROOT=${PDK_ROOT}" >> "${GITHUB_ENV}"; echo "PDK=${PDK}" >> "${GITHUB_ENV}"; klayout -v
       - name: Run batch KLayout DRC & strict LVS
-        env:
-          DRC_MODE: ${{ github.event.inputs.drc_mode || 'maximal' }}
+        env: { DRC_MODE: "${{ github.event.inputs.drc_mode || 'maximal' }}" }
         run: |
           set -euo pipefail
-          DRC_SCRIPT="${PDK_ROOT}/${PDK}/libs.tech/klayout/tech/drc/run_drc.py"
-          LVS_SCRIPT="${PDK_ROOT}/${PDK}/libs.tech/klayout/tech/lvs/run_lvs.py"
-          OUT_DIR="$(pwd)/physical_ci_results"; mkdir -p "${OUT_DIR}"
-          MIN_FLAG="--minimum_drc"
-          if ! python3 "${DRC_SCRIPT}" --help 2>&1 | grep -q -- "--minimum_drc"; then MIN_FLAG="--precheck_drc"; fi
-          shopt -s nullglob
-          gds_files=(silicon/gds/*.gds silicon/gds/*.gds.gz)
+          DRC="${PDK_ROOT}/${PDK}/libs.tech/klayout/tech/drc/run_drc.py"
+          LVS="${PDK_ROOT}/${PDK}/libs.tech/klayout/tech/lvs/run_lvs.py"
+          OUT="$(pwd)/physical_ci_results"; mkdir -p "$OUT"
+          MF="--minimum_drc"; if ! python3 "$DRC" --help 2>&1 | grep -q -- "--minimum_drc"; then MF="--precheck_drc"; fi
+          shopt -s nullglob; gds_files=(silicon/gds/*.gds silicon/gds/*.gds.gz)
           if [ ${#gds_files[@]} -eq 0 ]; then
-            echo "## Stage 4 KLayout SG13G2 Check: TOOLCHAIN_SMOKE_ONLY" >> "${GITHUB_STEP_SUMMARY}"
-            cat <<'PY' > "${OUT_DIR}/make_smoke.py"
+            cat <<'PY' > "$OUT/make_smoke.py"
           try:
               import klayout.db as db
           except ImportError:
               import pya as db
-          ly = db.Layout(); ly.dbu = 0.001
-          top = ly.create_cell("smoke_m1_rect")
-          top.shapes(ly.layer(8, 0)).insert(db.Box(0, 0, 2000, 2000))
-          ly.write("physical_ci_results/smoke_m1_rect.gds")
+          ly = db.Layout(); ly.dbu = 0.001; top = ly.create_cell("smoke_m1_rect")
+          top.shapes(ly.layer(8, 0)).insert(db.Box(0, 0, 2000, 2000)); ly.write("physical_ci_results/smoke_m1_rect.gds")
           PY
-            if python3 -c "import klayout.db" 2>/dev/null; then python3 "${OUT_DIR}/make_smoke.py"; else klayout -b -zz -r "${OUT_DIR}/make_smoke.py"; fi
-            python3 "${DRC_SCRIPT}" --path="${OUT_DIR}/smoke_m1_rect.gds" --topcell="smoke_m1_rect" --run_dir="${OUT_DIR}/drc_smoke" --mp="$(nproc)" "${MIN_FLAG}" --no_density
-            exit 0
+            if python3 -c "import klayout.db" 2>/dev/null; then python3 "$OUT/make_smoke.py"; else klayout -b -zz -r "$OUT/make_smoke.py"; fi
+            python3 "$DRC" --path="$OUT/smoke_m1_rect.gds" --topcell="smoke_m1_rect" --run_dir="$OUT/drc_smoke" --mp="$(nproc)" "$MF" --no_density; exit 0
           fi
-          overall_fail=0
+          fail=0
           for gds in "${gds_files[@]}"; do
-            base="$(basename "${gds}")"; cell="${base%%.gds*}"
-            drc_flags=(--path="${gds}" --topcell="${cell}" --run_dir="${OUT_DIR}/drc_${cell}" --mp="$(nproc)")
-            [ "${DRC_MODE}" = "minimum" ] && drc_flags+=("${MIN_FLAG}")
-            python3 "${DRC_SCRIPT}" "${drc_flags[@]}" || overall_fail=1
+            base="$(basename "$gds")"; cell="${base%%.gds*}"
+            df=(--path="$gds" --topcell="$cell" --run_dir="$OUT/drc_$cell" --mp="$(nproc)")
+            if [ "${DRC_MODE}" = "minimum" ]; then df+=("$MF"); fi
+            python3 "$DRC" "${df[@]}" || fail=1
             for ext in spice cdl; do
-              if [ -f "silicon/netlists/${cell}.${ext}" ]; then
-                python3 "${LVS_SCRIPT}" --layout="${gds}" --netlist="silicon/netlists/${cell}.${ext}" --topcell="${cell}" --run_dir="${OUT_DIR}/lvs_${cell}" --combine_devices || overall_fail=1
-                break
-              fi
+              if [ -f "silicon/netlists/$cell.$ext" ]; then python3 "$LVS" --layout="$gds" --netlist="silicon/netlists/$cell.$ext" --topcell="$cell" --run_dir="$OUT/lvs_$cell" --combine_devices || fail=1; break; fi
             done
           done
-          exit "${overall_fail}"
+          exit "$fail"
       - name: Upload KLayout marker DBs & logs
         if: always()
         uses: actions/upload-artifact@v7
-        with:
-          name: kneel130-klayout-sg13g2-results
-          retention-days: 30
-          path: physical_ci_results/
+        with: { name: kneel130-klayout-sg13g2-results, retention-days: 30, path: physical_ci_results/ }

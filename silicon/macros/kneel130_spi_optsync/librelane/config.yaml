@@ -1,0 +1,16 @@
+meta:
+  version: 3
+  flow: Classic
+DESIGN_NAME: kneel130_spi_optsync
+VERILOG_FILES:
+  - dir::../rtl/kneel130_spi_optsync.v
+CLOCK_PORT: clk
+CLOCK_PERIOD: 20.0
+PNR_SDC_FILE: dir::../constraints/kneel130_spi_optsync.sdc
+SIGNOFF_SDC_FILE: dir::../constraints/kneel130_spi_optsync.sdc
+FP_SIZING: relative
+FP_CORE_UTIL: 40
+PL_TARGET_DENSITY_PCT: 55
+RUN_KLAYOUT_DRC: false
+RUN_KLAYOUT_XOR: false
+RUN_MAGIC_DRC: false
