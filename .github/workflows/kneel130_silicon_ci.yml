@@ -83,7 +83,7 @@ jobs:
             if [ -d "$d" ]; then echo "$d" >> "${GITHUB_PATH}"; export PATH="$d:${PATH}"; fi
           done
           if [ -d /foss/tools/klayout ]; then
-            LD_NEW="/foss/tools/klayout${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+            LD_NEW="${LD_LIBRARY_PATH:-}"; for ld in /foss/tools/klayout /foss/tools/lib /foss/tools/lib64 /foss/tools/*/lib /foss/tools/*/lib64; do if [ -d "$ld" ]; then LD_NEW="${ld}${LD_NEW:+:${LD_NEW}}"; fi; done; VVP_LIB="$(find /foss/tools -maxdepth 5 -name 'libvvp.so*' -exec dirname {} \; 2>/dev/null | head -n 1 || true)"; if [ -n "${VVP_LIB}" ]; then LD_NEW="${VVP_LIB}${LD_NEW:+:${LD_NEW}}"; fi
             export LD_LIBRARY_PATH="${LD_NEW}"; echo "LD_LIBRARY_PATH=${LD_NEW}" >> "${GITHUB_ENV}"
           fi
           export PDK_ROOT="${PDK_ROOT:-/foss/pdks}"; export PDK="ihp-sg13g2"; export STD_CELL_LIBRARY="sg13g2_stdcell"
@@ -152,7 +152,7 @@ jobs:
         run: |
           set -euo pipefail
           for d in /foss/tools/bin /foss/tools/sak /foss/tools/klayout; do if [ -d "$d" ]; then echo "$d" >> "${GITHUB_PATH}"; export PATH="$d:${PATH}"; fi; done
-          if [ -d /foss/tools/klayout ]; then LD_NEW="/foss/tools/klayout${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"; export LD_LIBRARY_PATH="${LD_NEW}"; echo "LD_LIBRARY_PATH=${LD_NEW}" >> "${GITHUB_ENV}"; fi
+          if [ -d /foss/tools/klayout ]; then LD_NEW="${LD_LIBRARY_PATH:-}"; for ld in /foss/tools/klayout /foss/tools/lib /foss/tools/lib64 /foss/tools/*/lib /foss/tools/*/lib64; do if [ -d "$ld" ]; then LD_NEW="${ld}${LD_NEW:+:${LD_NEW}}"; fi; done; VVP_LIB="$(find /foss/tools -maxdepth 5 -name 'libvvp.so*' -exec dirname {} \; 2>/dev/null | head -n 1 || true)"; if [ -n "${VVP_LIB}" ]; then LD_NEW="${VVP_LIB}${LD_NEW:+:${LD_NEW}}"; fi; export LD_LIBRARY_PATH="${LD_NEW}"; echo "LD_LIBRARY_PATH=${LD_NEW}" >> "${GITHUB_ENV}"; fi
           export PDK_ROOT="${PDK_ROOT:-/foss/pdks}"; export PDK="ihp-sg13g2"
           echo "PDK_ROOT=${PDK_ROOT}" >> "${GITHUB_ENV}"; echo "PDK=${PDK}" >> "${GITHUB_ENV}"; klayout -v
       - name: Run batch KLayout DRC & strict LVS
