@@ -170,7 +170,7 @@ jobs:
         with: { name: kneel130-spi-optsync-sg13g2-hardened, retention-days: 30, path: hardened_macro_artifacts/ }
 
   build-rf-inductor:
-    name: Macro #2 RF Passive (2.0 nH TopMetal2 Inductor + DRC)
+    name: "Macro #2 RF Passive (2.0 nH TopMetal2 Inductor + DRC)"
     runs-on: ubuntu-latest
     needs: detect-inputs
     if: needs.detect-inputs.outputs.has_rf_inductor == 'true'

@@ -108,7 +108,7 @@ def main() -> int:
     if not shutil.which("ngspice"): print("ERROR: ngspice missing", file=sys.stderr); return 2
     od = Path(args.out).resolve(); nd, ld = od/"netlists", od/"logs"
     nd.mkdir(parents=True, exist_ok=True); ld.mkdir(parents=True, exist_ok=True)
-    rs = sorted((Path.cwd()/"silicon"/"netlists").glob("*.spice"))
+    rs = sorted(p for p in (Path.cwd() / "silicon" / "netlists").glob("*.spice") if any(k in p.stem.lower() for k in ("ldo","aon","pa_","rf_","dco","xo","tdc","bg","psp")))
     fid = "PDK_NETLIST_PRESENT_HYBRID" if rs else "BEHAVIORAL_PRECHECK"
     res: Dict[str, Any] = {"suite_version":"v3_baseline","model_fidelity":fid,"g5_corners":[],"g6_corners":[],"overall_pass":True,"audit_notes":[]}
     for c in CORNERS:

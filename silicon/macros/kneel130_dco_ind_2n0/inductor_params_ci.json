@@ -1,0 +1,24 @@
+{
+  "cell_name": "kneel130_dco_ind_2n0",
+  "process": "ihp-sg13g2",
+  "model_fidelity": "ANALYTICAL_WHEELER_PRE_EM",
+  "em_extraction_required": "OpenEMS / gds2palace (solve_inside_skin, 0.05-10 GHz)",
+  "topology": "symmetric_2turn_octagonal_differential_with_ct",
+  "turns": 2,
+  "trace_width_um": 10.0,
+  "turn_space_um": 4.0,
+  "d_out_um": 266.0,
+  "d_in_um": 218.0,
+  "keepout_box_um": [
+    -148.0,
+    -148.0,
+    148.0,
+    148.0
+  ],
+  "via_array": "4x4 TopVia2 per pad (32 cuts, 1.10 um space)",
+  "analytical_L_wheeler_nH": 2.024,
+  "total_series_len_um": 1667.3,
+  "analytical_R_dc_ohm": 1.251,
+  "analytical_Q_dc_upper_bound_2p44GHz": 24.8,
+  "gds_path": "/__w/kneel130-virtual-hardware-ci/kneel130-virtual-hardware-ci/rf_inductor_artifacts/kneel130_dco_ind_2n0.gds"
+}
