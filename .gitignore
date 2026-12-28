@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.pyo
+*.elf
+log.html
+report.html
+robot_output.xml
