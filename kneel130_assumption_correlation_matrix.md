@@ -25,7 +25,7 @@
 | **A-05** | `RF LDO 1.2V` droop $<50\ \text{mV}$, PSRR $>55\ \text{dB}$ | `G6` behavioral | **LOW** *(behav.)* | Phase margin/ESL/ESR | G6 PSP103 + AC/MC | `SC-02` |
 | **A-06** | `PA LDO 1.8V` from $\ge2.0\ \text{V}$ rail | `G6` (`2.5 V` assumed) | **AMBIGUOUS** | Upstream rail & HV stress | G6 + **G7** HV@1.2V | `SC-03` |
 | **A-07** | `32M XO` neg-$R>5\times$ESR, $<650\ \mu\text{s}$ | Spec note | **LOW** | Cold `-10°C`/`1.08V` stall | PSS/tran startup | `SC-07` |
-| **A-08** | `2.4G LC-DCO` TopMetal2 2.0 nH $Q>14$ | Target | **LOW** | Dummy fill & bondpad pull | OpenEMS + `gdsfill` | `SC-04` |
+| **A-08** | `2.4G LC-DCO` TopMetal2 (3 um) 2.0 nH inductor Q > 14 hits Ch37/38/39 | Track A EM suite staged (`kneel130_macro2_em_a08.yml`); `R_sh` placeholder **`7.5 mOhm/sq`** flagged vs **`11 mOhm/sq`** PDK typical (~1.25 vs ~1.83 ohm DC pre-skin) | **LOW - OPEN** *(Awaiting EM Run Review)* | Dummy fill, substrate eddy currents, skin effect, and bondpad parasitics degrade Q and shift SRF | `gds2palace`/Palace + `openEMS` (0.05-35 GHz), `snp2le` + `ngspice`, MIM bank & DCO re-sim | `SC-04` (VNA / spectrum analyzer phase noise & tuning) |
 | **A-09** | `Class-D/E PA` $0\ \text{dBm}$, $\le30\ \mu\text{J}$/burst | Target | **LOW** | Balun mismatch/wrist pull | HB + EM balun | `SC-05` |
 | **A-10** | Open-PDK SG13G2 matches wafer | PSP103 `.osdi` | **MEDIUM** | Narrower validation vs fab | Dual-corner + MC | `SC-01`–`SC-05` |
 | **A-11** | Zero KLayout DRC = manufacturable | `run_drc.py` | **MEDIUM** | `gdsfill` 35–60% / `#683` | `run_drc.py` + Magic | Foundry DRC |

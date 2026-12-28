@@ -1,0 +1,13 @@
+* KNEEL-130 Macro #3 RF LDO 1.2V PSP103 Template (UNFROZEN / TBD)
+.lib "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/cornerMOSlv.lib" mos_tt
+.lib "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/cornerMOShv.lib" mos_tt
+.lib "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/cornerCAP.lib"   cap_typ
+.lib "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/cornerRES.lib"   res_typ
+.param vbat_nom=1.80 vref_nom=0.60 cout_val=470n resr_val=0.35 w_pass_tbd=20u l_pass_tbd=0.45u m_pass_tbd=10
+.temp 27
+V_BAT v_bat 0 DC {vbat_nom} AC 1.0
+V_REF v_ref 0 {vref_nom}
+I_LOAD v_out 0 PWL(0 0.2m 20u 0.2m 30u 5.2m 45u 5.2m 55u 0.2m 100u 0.2m)
+C_OUT v_out v_esr {cout_val}
+R_ESR v_esr 0 {resr_val}
+.end

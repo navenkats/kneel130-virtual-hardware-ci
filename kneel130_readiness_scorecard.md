@@ -23,3 +23,8 @@ Mapped honestly against the **"Can AI design a chip that's ready for the fab?"**
 ## Verified Milestone Log
 - **Run #15 (`52274291914`, commit `577a29f`, `11m 2s`):** `detect-inputs` PASS (3s), `G5/G6 v3` PASS (22s), `Option 1 Macro` PASS (10m 43s).
 - **Next:** Commit hardened Macro #1 GDS/SPICE, add `.gitignore`, run Stage 4 on real Macro #1 GDSII + DRC-check Macro #2 (`kneel130_dco_ind_2n0`), then run `OpenEMS`/`gds2palace` EM extraction (`A-08`).
+
+## Track A (A-08: OPEN) & Macro #3 Prep
+- Macro #2 EM pipeline staged under \silicon/macros/kneel130_dco_ind_2n0/em/\ + \.github/workflows/kneel130_macro2_em_a08.yml\ (Palace FEM primary + openEMS cross-check, 0.05-35 GHz, snp2le + ngspice, MIM & DCO re-sim).
+- Macro #3 \kneel130_rf_ldo_1v2\ PSP103/OSDI infrastructure scaffolded (UNFROZEN sizing/devices; V_BAT 1.98 V vs LV 1.2 V stress flagged).
+- **Governance:** A-08 stays OPEN until EM evidence review; zero tape-out authorization or silicon claims.
