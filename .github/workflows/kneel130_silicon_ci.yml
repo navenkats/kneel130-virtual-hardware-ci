@@ -106,7 +106,34 @@ jobs:
           set -euo pipefail
           M="silicon/macros/kneel130_spi_optsync"; O="hardened_macro_artifacts"
           mkdir -p "$O" silicon/gds silicon/netlists
-          librelane --pdk "${PDK}" --pdk-root "${PDK_ROOT}" --manual-pdk --overwrite --run-tag ci "$M/librelane/config.yaml"
+          echo "=== Tool resolution ==="
+          which -a librelane openroad sta openroad-librelane sta-librelane 2>/dev/null || true
+          find /foss/tools -maxdepth 4 \( -name 'sta' -o -name 'sta-librelane' -o -name 'openroad-librelane' \) 2>/dev/null || true
+          LL_OR_DIR="/foss/tools/openroad-librelane"
+          STA_LL="$(command -v sta-librelane || find /foss/tools -maxdepth 4 -name 'sta-librelane' \( -type f -o -type l \) 2>/dev/null | head -n 1 || true)"
+          OR_LL="$(command -v openroad-librelane || find /foss/tools -maxdepth 4 -name 'openroad-librelane' \( -type f -o -type l \) 2>/dev/null | head -n 1 || true)"
+          CLEAN_PATH="${PATH}"
+          CLEAN_LD="${LD_LIBRARY_PATH:-}"
+          if [ -d "${LL_OR_DIR}/bin" ] || [ -n "${STA_LL}" ] || [ -n "${OR_LL}" ]; then
+            CLEAN_PATH="$(printf '%s' "${PATH}" | tr ':' '\n' | { grep -vE '^/foss/tools/(openroad|opensta)(/|$)' || true; } | paste -sd: -)"
+            CLEAN_LD="$(printf '%s' "${LD_LIBRARY_PATH:-}" | tr ':' '\n' | { grep -vE '^/foss/tools/(openroad|opensta)(/|$)' || true; } | paste -sd: -)"
+            if [ -d "${LL_OR_DIR}/bin" ]; then CLEAN_PATH="${LL_OR_DIR}/bin:${CLEAN_PATH}"; fi
+            for ld in "${LL_OR_DIR}/lib" "${LL_OR_DIR}/lib64"; do
+              if [ -d "${ld}" ]; then CLEAN_LD="${ld}${CLEAN_LD:+:${CLEAN_LD}}"; fi
+            done
+            mkdir -p /tmp/ll_shim
+            if [ -n "${STA_LL}" ]; then ln -sf "${STA_LL}" /tmp/ll_shim/sta; fi
+            if [ -n "${OR_LL}" ]; then ln -sf "${OR_LL}" /tmp/ll_shim/openroad; fi
+            if [ -x "${LL_OR_DIR}/bin/sta" ]; then ln -sf "${LL_OR_DIR}/bin/sta" /tmp/ll_shim/sta; fi
+            if [ -x "${LL_OR_DIR}/bin/openroad" ]; then ln -sf "${LL_OR_DIR}/bin/openroad" /tmp/ll_shim/openroad; fi
+            CLEAN_PATH="/tmp/ll_shim:${CLEAN_PATH}"
+          fi
+          LIBRELANE_CMD="$(command -v librelane)"
+          if [ -x /foss/tools/bin/librelane ]; then LIBRELANE_CMD="/foss/tools/bin/librelane"; fi
+          echo "Using LIBRELANE_CMD=${LIBRELANE_CMD}"
+          PATH="${CLEAN_PATH}" LD_LIBRARY_PATH="${CLEAN_LD}" sta -version || true
+          PATH="${CLEAN_PATH}" LD_LIBRARY_PATH="${CLEAN_LD}" openroad -version || true
+          PATH="${CLEAN_PATH}" LD_LIBRARY_PATH="${CLEAN_LD}" "${LIBRELANE_CMD}" --pdk "${PDK}" --pdk-root "${PDK_ROOT}" --manual-pdk --overwrite --run-tag ci "$M/librelane/config.yaml"
           F="$M/librelane/runs/ci/final"
           if [ ! -d "$F" ]; then F="$(find "$M/librelane/runs" runs -maxdepth 3 -type d -name final 2>/dev/null | head -n 1 || true)"; fi
           test -d "$F"; ls -la "$F"
