@@ -18,16 +18,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - name: Setup env & run preflight + M3 probe
+      - name: Setup /foss/tools env & run preflight + M3 probe
         run: |
           set -euo pipefail
-          for d in /foss/tools/bin /foss/tools/sak /foss/tools/klayout /foss/tools/ngspice/bin /foss/tools/palace/bin /foss/tools/openems/bin /opt/venv/bin /usr/local/bin; do if [ -d "$d" ]; then echo "$d" >> "${GITHUB_PATH}"; export PATH="$d:${PATH}"; fi; done
+          for d in /foss/tools/bin /foss/tools/sak /foss/tools/klayout /foss/tools/ngspice/bin /foss/tools/palace/bin /foss/tools/openems/bin /opt/venv/bin /usr/local/bin /foss/tools/gds2palace* /foss/tools/gds2palace*/scripts; do
+            if [ -d "$d" ]; then echo "$d" >> "${GITHUB_PATH}"; export PATH="$d:${PATH}"; fi
+          done
           LD_NEW="${LD_LIBRARY_PATH:-}"; for ld in /foss/tools/klayout /foss/tools/lib /foss/tools/lib64 /foss/tools/*/lib /foss/tools/*/lib64; do if [ -d "$ld" ]; then LD_NEW="${ld}${LD_NEW:+:${LD_NEW}}"; fi; done
           if [ -n "${LD_NEW}" ]; then export LD_LIBRARY_PATH="${LD_NEW}"; echo "LD_LIBRARY_PATH=${LD_NEW}" >> "${GITHUB_ENV}"; fi
+          PY_NEW="${PYTHONPATH:-}"; for pp in /foss/tools/*/lib/python*/site-packages /foss/tools/*/lib/python*/dist-packages /foss/tools/*/local/lib/python*/dist-packages /foss/tools/*/local/lib/python*/site-packages /foss/tools/gds2palace*; do if [ -d "$pp" ]; then PY_NEW="${pp}${PY_NEW:+:${PY_NEW}}"; fi; done
+          if [ -n "${PY_NEW}" ]; then export PYTHONPATH="${PY_NEW}"; echo "PYTHONPATH=${PY_NEW}" >> "${GITHUB_ENV}"; fi
           export PDK_ROOT="${PDK_ROOT:-/foss/pdks}"; export PDK="ihp-sg13g2"
-          python3 silicon/macros/kneel130_dco_ind_2n0/em/preflight_audit.py --gds silicon/gds/kneel130_dco_ind_2n0.gds --out em_a08_results/preflight
-          cat em_a08_results/preflight/em_preflight_summary.md >> "${GITHUB_STEP_SUMMARY}"
+          echo "PDK_ROOT=${PDK_ROOT}" >> "${GITHUB_ENV}"; echo "PDK=${PDK}" >> "${GITHUB_ENV}"
+          preflight_rc=0
+          python3 silicon/macros/kneel130_dco_ind_2n0/em/preflight_audit.py --gds silicon/gds/kneel130_dco_ind_2n0.gds --out em_a08_results/preflight || preflight_rc=$?
+          if [ -f em_a08_results/preflight/em_preflight_summary.md ]; then cat em_a08_results/preflight/em_preflight_summary.md >> "${GITHUB_STEP_SUMMARY}"; fi
           KNEEL_M3_OUT=em_a08_results/macro3_psp103_prep python3 silicon/macros/kneel130_rf_ldo_1v2/spice/run_rf_ldo_psp103_check.py || true
+          exit "${preflight_rc}"
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: kneel130-a08-preflight-and-m3prep, retention-days: 30, path: "em_a08_results/preflight/\nem_a08_results/macro3_psp103_prep/" }
@@ -47,9 +54,10 @@ jobs:
         env: { PAL_LEVELS: "${{ github.event.inputs.palace_levels || 'L1_coarse,L2_medium,L3_fine' }}", FSTOP_GHZ: "${{ github.event.inputs.fstop_ghz || '35.0' }}" }
         run: |
           set -euo pipefail
-          for d in /foss/tools/bin /foss/tools/sak /foss/tools/palace/bin /opt/venv/bin /usr/local/bin; do if [ -d "$d" ]; then export PATH="$d:${PATH}"; fi; done
+          for d in /foss/tools/bin /foss/tools/sak /foss/tools/palace/bin /opt/venv/bin /usr/local/bin /foss/tools/gds2palace* /foss/tools/gds2palace*/scripts; do if [ -d "$d" ]; then export PATH="$d:${PATH}"; fi; done
           LD_NEW="${LD_LIBRARY_PATH:-}"; for ld in /foss/tools/lib /foss/tools/lib64 /foss/tools/*/lib /foss/tools/*/lib64; do if [ -d "$ld" ]; then LD_NEW="${ld}${LD_NEW:+:${LD_NEW}}"; fi; done
-          export LD_LIBRARY_PATH="${LD_NEW}" PDK_ROOT="${PDK_ROOT:-/foss/pdks}" PDK="ihp-sg13g2"
+          PY_NEW="${PYTHONPATH:-}"; for pp in /foss/tools/*/lib/python*/site-packages /foss/tools/*/lib/python*/dist-packages /foss/tools/*/local/lib/python*/dist-packages /foss/tools/*/local/lib/python*/site-packages /foss/tools/gds2palace*; do if [ -d "$pp" ]; then PY_NEW="${pp}${PY_NEW:+:${PY_NEW}}"; fi; done
+          export LD_LIBRARY_PATH="${LD_NEW}" PYTHONPATH="${PY_NEW}" PDK_ROOT="${PDK_ROOT:-/foss/pdks}" PDK="ihp-sg13g2"
           python3 silicon/macros/kneel130_dco_ind_2n0/em/run_palace_em.py --levels "${PAL_LEVELS}" --fstop-ghz "${FSTOP_GHZ}" --np "$(nproc)"
       - if: always()
         uses: actions/upload-artifact@v7
@@ -72,7 +80,8 @@ jobs:
           set -euo pipefail
           for d in /foss/tools/bin /foss/tools/sak /foss/tools/openems/bin /opt/venv/bin /usr/local/bin; do if [ -d "$d" ]; then export PATH="$d:${PATH}"; fi; done
           LD_NEW="${LD_LIBRARY_PATH:-}"; for ld in /foss/tools/lib /foss/tools/lib64 /foss/tools/*/lib /foss/tools/*/lib64; do if [ -d "$ld" ]; then LD_NEW="${ld}${LD_NEW:+:${LD_NEW}}"; fi; done
-          export LD_LIBRARY_PATH="${LD_NEW}" PDK_ROOT="${PDK_ROOT:-/foss/pdks}" PDK="ihp-sg13g2"
+          PY_NEW="${PYTHONPATH:-}"; for pp in /foss/tools/*/lib/python*/site-packages /foss/tools/*/lib/python*/dist-packages /foss/tools/*/local/lib/python*/dist-packages /foss/tools/*/local/lib/python*/site-packages; do if [ -d "$pp" ]; then PY_NEW="${pp}${PY_NEW:+:${PY_NEW}}"; fi; done
+          export LD_LIBRARY_PATH="${LD_NEW}" PYTHONPATH="${PY_NEW}" PDK_ROOT="${PDK_ROOT:-/foss/pdks}" PDK="ihp-sg13g2"
           python3 silicon/macros/kneel130_dco_ind_2n0/em/run_openems_em.py --levels "${OE_LEVELS}" --fstop-ghz "${FSTOP_GHZ}" --threads "$(nproc)"
       - if: always()
         uses: actions/upload-artifact@v7
@@ -98,7 +107,8 @@ jobs:
           set -euo pipefail
           for d in /foss/tools/bin /foss/tools/ngspice/bin /opt/venv/bin /usr/local/bin; do if [ -d "$d" ]; then export PATH="$d:${PATH}"; fi; done
           LD_NEW="${LD_LIBRARY_PATH:-}"; for ld in /foss/tools/lib /foss/tools/lib64 /foss/tools/*/lib /foss/tools/*/lib64; do if [ -d "$ld" ]; then LD_NEW="${ld}${LD_NEW:+:${LD_NEW}}"; fi; done
-          export LD_LIBRARY_PATH="${LD_NEW}" PDK_ROOT="${PDK_ROOT:-/foss/pdks}" PDK="ihp-sg13g2"
+          PY_NEW="${PYTHONPATH:-}"; for pp in /foss/tools/*/lib/python*/site-packages /foss/tools/*/lib/python*/dist-packages /foss/tools/*/local/lib/python*/dist-packages /foss/tools/*/local/lib/python*/site-packages; do if [ -d "$pp" ]; then PY_NEW="${pp}${PY_NEW:+:${PY_NEW}}"; fi; done
+          export LD_LIBRARY_PATH="${LD_NEW}" PYTHONPATH="${PY_NEW}" PDK_ROOT="${PDK_ROOT:-/foss/pdks}" PDK="ihp-sg13g2"
           python3 silicon/macros/kneel130_dco_ind_2n0/em/extract_and_validate.py
           cat em_a08_results/analysis/em_summary.md >> "${GITHUB_STEP_SUMMARY}"
           python3 silicon/macros/kneel130_dco_ind_2n0/em/recalc_dco_mim_and_sim.py

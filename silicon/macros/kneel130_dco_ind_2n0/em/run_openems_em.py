@@ -38,19 +38,43 @@ def write_s3p(fg: np.ndarray, s: np.ndarray, path: Path, z0: float = 50.0) -> No
         fh.write(f"! KNEEL-130 kneel130_dco_ind_2n0 openEMS EC-FDTD\n# GHz S RI R {z0:.1f}\n")
         for k, f in enumerate(fg): fh.write(f"{f:.8f} " + " ".join(f"{s[k,i,j].real:.8e} {s[k,i,j].imag:.8e}" for i in range(3) for j in range(3)) + "\n")
 
+def load_geometry(pre: Dict[str, Any]) -> Tuple[Dict[Tuple[int, int], List[np.ndarray]], List[float]]:
+    gm = pre["geometry_audit"]
+    ds = gm.get("geom_dump_json")
+    if ds and Path(ds).exists():
+        d = json.loads(Path(ds).read_text(encoding="utf-8"))
+        return {tuple(int(x) for x in k.split("/")): [np.asarray(p, dtype=float) for p in pl] for k, pl in d["polygons_by_layer"].items()}, list(d["bbox_um"])
+    gp = Path(gm["em_ports_gds"])
+    try:
+        import gdstk
+        lib = gdstk.read_gds(str(gp)); top = lib.top_level()[0]; bb = top.bounding_box(); polys = {}
+        for p in top.polygons: polys.setdefault((p.layer, p.datatype), []).append(np.asarray(p.points, dtype=float))
+        return polys, [float(bb[0][0]), float(bb[0][1]), float(bb[1][0]), float(bb[1][1])]
+    except Exception: pass
+    try:
+        import klayout.db as db
+        ly = db.Layout(); ly.read(str(gp)); top = ly.top_cells()[0]; dbu = ly.dbu; bb = top.bbox(); polys = {}
+        for li in ly.layer_indices():
+            inf = ly.get_info(li); ld = (int(inf.layer), int(inf.datatype))
+            for sh in top.shapes(li).each():
+                if sh.is_box() or sh.is_polygon() or sh.is_path():
+                    poly = sh.polygon.resolved_holes()
+                    polys.setdefault(ld, []).append(np.asarray([[pt.x*dbu, pt.y*dbu] for pt in poly.each_point_hull()], dtype=float))
+        return polys, [bb.left*dbu, bb.bottom*dbu, bb.right*dbu, bb.top*dbu]
+    except Exception: pass
+    import gdspy
+    lib = gdspy.GdsLibrary(infile=str(gp)); top = lib.top_level()[0]; bb = top.get_bounding_box()
+    return {tuple(ld): [np.asarray(p, dtype=float) for p in pl] for ld, pl in top.get_polygons(by_spec=True).items()}, [float(bb[0][0]), float(bb[0][1]), float(bb[1][0]), float(bb[1][1])]
+
 def run_level(lv: str, pre: Dict[str, Any], out_root: Path, fg: np.ndarray, nthr: int) -> Dict[str, Any]:
     from CSXCAD import ContinuousStructure
     from CSXCAD.SmoothMeshLines import SmoothMeshLines
     from openEMS import openEMS
-    import gdstk
     cfg = OPENEMS_LEVELS[lv]; ld = out_root / lv; ld.mkdir(parents=True, exist_ok=True)
     meta: Dict[str, Any] = {"solver":"openEMS_EC_FDTD","level":lv,"status":"RUNNING","config":cfg}; t0 = time.monotonic()
     try:
         st = resolve_stackup(pre); meta["stackup_used"] = st
-        lib = gdstk.read_gds(pre["geometry_audit"]["em_ports_gds"]); top = lib.top_level()[0]
-        polys: Dict[Tuple[int,int], List[np.ndarray]] = {}
-        for p in top.polygons: polys.setdefault((p.layer, p.datatype), []).append(np.asarray(p.points, dtype=float))
-        bb = top.bounding_box(); pd = pre["geometry_audit"]["port_definition"]["ports"]; sg = pre["geometry_audit"]["port_definition"]["subgnd_bar_um"]
+        polys, bb_flat = load_geometry(pre); bb = ((bb_flat[0], bb_flat[1]), (bb_flat[2], bb_flat[3])); pd = pre["geometry_audit"]["port_definition"]["ports"]; sg = pre["geometry_audit"]["port_definition"]["subgnd_bar_um"]
         if cfg["refined_xy_um"] > 2.0: raise ValueError("Violates >=2 cells in 4.0 um bevel gap!")
         x0a,y0a,x1a,y1a = float(bb[0][0])-cfg["air_xy_um"], float(bb[0][1])-cfg["air_xy_um"], float(bb[1][0])+cfg["air_xy_um"], float(bb[1][1])+cfg["air_xy_um"]
         zsb, zpt, zat = -st["sub_thickness_um"], st["tm2_z_top_um"]+st["pass_thickness_um"], st["tm2_z_top_um"]+st["pass_thickness_um"]+cfg["air_z_top_um"]
