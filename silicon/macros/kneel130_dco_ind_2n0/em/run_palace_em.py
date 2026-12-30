@@ -117,8 +117,7 @@ def run_single_level(lv: str, pre: Dict[str,Any], od: Path, f0: float, f1: float
         if p.returncode != 0:
             meta["status"] = f"FAILED_RC_{p.returncode}"
             _lg = (ld/"palace_solver.log").read_text(encoding="utf-8", errors="replace") if (ld/"palace_solver.log").exists() else ""
-            meta["solver_log_tail"] = _lg[-2500:]; print(f"[Palace {lv} FAIL rc={p.returncode}]
-{_lg[-1500:]}", flush=True)
+            meta["solver_log_tail"] = _lg[-2500:]; print(f"[Palace {lv} FAIL rc={p.returncode}]\n{_lg[-1500:]}", flush=True)
         else:
             cb = shutil.which("combine_snp")
             if cb:
