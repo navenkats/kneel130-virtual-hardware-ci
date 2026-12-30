@@ -63,7 +63,10 @@ def run_vco(b: Dict[str, Any], sp: Path, od: Path) -> Dict[str, Any]:
 def main() -> int:
     ap = argparse.ArgumentParser(); ap.add_argument("--em-summary", default="em_a08_results/analysis/inductor_em_summary.json"); ap.add_argument("--spice-model", default="em_a08_results/analysis/snp2le/kneel130_dco_ind_2n0_em.spice"); ap.add_argument("--out", default="em_a08_results/vco_resim"); args = ap.parse_args()
     od = Path(args.out).resolve(); od.mkdir(parents=True, exist_ok=True)
-    es = json.loads(Path(args.em_summary).read_text()); ref = es["primary_reference"]
+    es = json.loads(Path(args.em_summary).read_text()); ref = es.get("primary_reference")
+    if not es.get("primary_reference_valid", False) or not ref:
+        mt = "### MIM Budget & DCO Re-Sim (`A-08: OPEN`)\n- **SKIPPED — NO PHYSICALLY VALID EM REFERENCE.** Rejected run failed passivity/symmetry/inductance gate.\n"
+        (od/"dco_mim_summary.md").write_text(mt, encoding="utf-8"); (od/"dco_mim_and_vco_summary.json").write_text(json.dumps({"assumption_id":"A-08","status":"SKIPPED_INVALID_EM","em_reference_used":ref}, indent=2)+"\n"); print(mt); return 1
     rr = next(r for r in es["runs"] if f"{r['solver']}:{r['level']}"==ref); cf = rr["metrics"]["ct_floating"]; bp = cf["ble_points"]["2.440GHz"]
     b = calc_budget(bp["L_nH"], bp["R_s_ohm"], bp["Q"], cf["implied_C_par_fF"] if cf["implied_C_par_fF"] is not None else 45.0)
     vr = run_vco(b, Path(args.spice_model), od)

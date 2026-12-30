@@ -78,16 +78,38 @@ def extract_metrics(fg: np.ndarray, s3: np.ndarray, z0: float) -> Dict[str, Any]
 def strip_curves(d: Dict[str, Any]) -> Dict[str, Any]:
     return {k: (strip_curves(v) if isinstance(v, dict) else v) for k, v in d.items() if k != "_curves"}
 
+def check_physics_validity(m: Dict[str, Any]) -> Dict[str, Any]:
+    bp = m["ct_floating"]["ble_points"]["2.440GHz"]
+    chk = {"passive":bool(m["passive"]),"reciprocity_le_0p01":bool(m["reciprocity_max_err"]<=0.01),"sym_dS11_le_0p05":bool(m["pn_symmetry_max_dS11"]<=0.05),"L_in_0p5_5nH":bool(0.5<=bp["L_nH"]<=5.0),"Q_gt_0":bool(bp["Q"]>0.0)}
+    return {"valid": all(chk.values()), "checks": chk}
+
 def run_snp2le_fit(s3p: Path, fg: np.ndarray, s3: np.ndarray, z0: float, od: Path) -> Dict[str, Any]:
     od.mkdir(parents=True, exist_ok=True); sp = od / "kneel130_dco_ind_2n0_em.spice"; s2p = od / "kneel130_dco_ind_2n0_ct_float.s2p"
     write_s2p(fg, s3p_to_s2p_ct_floating(s3), s2p, z0)
     bc = [shutil.which("snp2le")] if shutil.which("snp2le") else [sys.executable, "-m", "snp2le"]
-    meta: Dict[str, Any] = {"source_s3p":str(s3p),"status":"FAILED","spice_model_path":None,"model_type":None}; logs: List[str] = []
-    for tag, cmd in (("inductor-ct",bc+[str(s3p),"--model","inductor-ct","--dc-pin","--format","ngspice","-o",str(sp)]),("inductor-wideband",bc+[str(s2p),"--model","inductor-wideband","--dc-pin","--format","ngspice","-o",str(sp)]),("universal",bc+[str(s3p),"--dc-pin","--format","ngspice","-o",str(sp)])):
+    logs: List[str] = []; list_txt = ""; help_txt = ""
+    for lb, sub in (("list-structures",["-b","list-structures"]),("convert-help",["-b","convert","-h"])):
         try:
+            q = subprocess.run(bc+sub, capture_output=True, text=True, timeout=30, check=False)
+            logs.append(f"=== {lb} rc={q.returncode} ===\n{q.stdout}\n{q.stderr}")
+            if lb=="list-structures": list_txt = (q.stdout+"\n"+q.stderr).lower()
+            else: help_txt = (q.stdout+"\n"+q.stderr).lower()
+        except Exception as ex: logs.append(f"=== {lb} EXC ===\n{ex}")
+    fmt_args = ["--format","ngspice"] if "--format" in help_txt else (["-f","ngspice"] if " -f," in help_txt else [])
+    cands: List[Tuple[str, List[str]]] = []
+    for st in ("inductor-ct","inductor-pi-ct","inductor-3p"):
+        if st in list_txt: cands.append((st, bc+["-b","convert",str(s3p),"--mode","structure","--structure",st]+fmt_args+["-o",str(sp)]))
+    for st in ("inductor-pi","inductor-wideband","inductor-single"):
+        if st in list_txt: cands.append((st, bc+["-b","convert",str(s2p),"--mode","structure","--structure",st]+fmt_args+["-o",str(sp)]))
+    cands += [("auto-s2p", bc+["-b","convert",str(s2p)]+fmt_args+["-o",str(sp)]), ("auto-s3p", bc+["-b","convert",str(s3p)]+fmt_args+["-o",str(sp)])]
+    meta: Dict[str, Any] = {"source_s3p":str(s3p),"status":"FAILED","spice_model_path":None,"model_type":None}
+    for tag, cmd in cands:
+        try:
+            if sp.exists(): sp.unlink()
             p = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=False)
-            logs.append(f"=== {tag} rc={p.returncode} ===\n{p.stdout}\n{p.stderr}")
-            if p.returncode==0 and sp.exists() and sp.stat().st_size>100: meta.update({"status":"OK","model_type":tag,"spice_model_path":str(sp)}); break
+            logs.append(f"=== {tag} rc={p.returncode} cmd={' '.join(cmd)} ===\n{p.stdout}\n{p.stderr}")
+            if p.returncode==0 and sp.exists() and sp.stat().st_size>80 and ".subckt" in sp.read_text(encoding="utf-8", errors="replace").lower():
+                meta.update({"status":"OK","model_type":tag,"spice_model_path":str(sp)}); break
         except Exception as ex: logs.append(f"=== {tag} EXC ===\n{ex}")
     (od/"snp2le_fit.log").write_text("\n\n".join(logs), encoding="utf-8"); return meta
 
@@ -125,11 +147,12 @@ def main() -> int:
     for sol, rt in (("palace",Path(args.palace_dir)),("openems",Path(args.openems_dir))):
         if not rt.exists(): continue
         for s3p in sorted(rt.rglob("*.s3p")):
-            fg, s3, z0 = read_s3p(s3p); runs.append({"solver":sol,"level":s3p.parent.name,"s3p":str(s3p),"f_ghz":fg,"s3":s3,"z0":z0,"metrics":extract_metrics(fg,s3,z0)})
+            fg, s3, z0 = read_s3p(s3p); mt = extract_metrics(fg, s3, z0); pv = check_physics_validity(mt)
+            runs.append({"solver":sol,"level":s3p.parent.name,"s3p":str(s3p),"f_ghz":fg,"s3":s3,"z0":z0,"metrics":mt,"physics_gate":pv})
     if not runs: print("ERROR: No .s3p files found.", file=sys.stderr); return 1
     fig, ax = plt.subplots(1,3,figsize=(14.0,4.2),dpi=140)
     for r in runs:
-        lbl=f"{r['solver']}:{r['level']}"; c=r["metrics"]["ct_floating"]["_curves"]
+        lbl=f"{r['solver']}:{r['level']}"+("" if r["physics_gate"]["valid"] else " [REJ]"); c=r["metrics"]["ct_floating"]["_curves"]
         ax[0].plot(r["f_ghz"],c["l_nH"],label=lbl); ax[1].plot(r["f_ghz"],c["q"],label=lbl); ax[2].plot(r["f_ghz"],c["r_s"],label=lbl)
     for a, t in zip(ax,("Differential L (nH)","Differential Q","Series R_s (Ohm)")): a.axvline(2.44,color="gray",ls=":"); a.set_title(t); a.set_xlabel("GHz"); a.grid(True,alpha=0.3); a.legend(fontsize=8)
     fig.suptitle("KNEEL-130 kneel130_dco_ind_2n0 — Palace vs openEMS (A-08 OPEN)"); fig.tight_layout(); fig.savefig(od/"em_L_Q_R_comparison.png"); plt.close(fig)
@@ -142,23 +165,25 @@ def main() -> int:
     ax2[0].set_title("S11 vs S33 Symmetry (dB)"); ax2[1].set_title("S31 Transmission (dB)")
     for a in ax2: a.set_xlabel("GHz"); a.grid(True,alpha=0.3); a.legend(fontsize=7)
     fig2.tight_layout(); fig2.savefig(od/"em_sparam_overlay.png"); plt.close(fig2)
-    pr = sorted([r for r in runs if r["solver"]=="palace"], key=lambda x:x["level"]); oe = sorted([r for r in runs if r["solver"]=="openems"], key=lambda x:x["level"])
-    pri = pr[-1] if pr else oe[-1]; fd = od/"snp2le"
-    fm = run_snp2le_fit(Path(pri["s3p"]), pri["f_ghz"], pri["s3"], pri["z0"], fd)
-    vm = validate_spice_in_ngspice(Path(fm["spice_model_path"]), pri["f_ghz"], pri["metrics"]["ct_floating"]["_curves"]["z_diff"], fd) if fm["status"]=="OK" else {"status":"SKIPPED_NO_MODEL"}
+    vp = sorted([r for r in runs if r["solver"]=="palace" and r["physics_gate"]["valid"]], key=lambda x:x["level"])
+    vo = sorted([r for r in runs if r["solver"]=="openems" and r["physics_gate"]["valid"]], key=lambda x:x["level"])
+    pri = vp[-1] if vp else (vo[-1] if vo else None); fd = od/"snp2le"
+    fm = run_snp2le_fit(Path(pri["s3p"]), pri["f_ghz"], pri["s3"], pri["z0"], fd) if pri else {"status":"SKIPPED_INVALID_EM","model_type":None,"spice_model_path":None}
+    vm = validate_spice_in_ngspice(Path(fm["spice_model_path"]), pri["f_ghz"], pri["metrics"]["ct_floating"]["_curves"]["z_diff"], fd) if (pri and fm["status"]=="OK") else {"status":"SKIPPED_NO_MODEL"}
     sd = None
-    if pr and oe:
-        pm, om = pr[-1]["metrics"]["ct_floating"], oe[-1]["metrics"]["ct_floating"]
+    if vp and vo:
+        pm, om = vp[-1]["metrics"]["ct_floating"], vo[-1]["metrics"]["ct_floating"]
         lp,lo,qp,qo = pm["ble_points"]["2.440GHz"]["L_nH"], om["ble_points"]["2.440GHz"]["L_nH"], pm["ble_points"]["2.440GHz"]["Q"], om["ble_points"]["2.440GHz"]["Q"]
         sd = {"dL_2p44GHz_pct":round((lp-lo)/max(1e-9,lo)*100,2),"dQ_2p44GHz_pct":round((qp-qo)/max(1e-9,qo)*100,2),"dSRF_GHz":round(pm["srf_GHz"]-om["srf_GHz"],3) if (pm["srf_GHz"] and om["srf_GHz"]) else None}
-    out = {"assumption_id":"A-08","status":"OPEN_PENDING_HUMAN_REVIEW","primary_reference":f"{pri['solver']}:{pri['level']}","runs":[{"solver":r["solver"],"level":r["level"],"s3p":r["s3p"],"metrics":strip_curves(r["metrics"])} for r in runs],"solver_delta":sd,"snp2le_fit":fm,"snp2le_validation":vm}
+    out = {"assumption_id":"A-08","status":"OPEN_PENDING_HUMAN_REVIEW","primary_reference":f"{pri['solver']}:{pri['level']}" if pri else None,"primary_reference_valid":bool(pri),"runs":[{"solver":r["solver"],"level":r["level"],"s3p":r["s3p"],"physics_gate":r["physics_gate"],"metrics":strip_curves(r["metrics"])} for r in runs],"solver_delta":sd,"snp2le_fit":fm,"snp2le_validation":vm}
     (od/"inductor_em_summary.json").write_text(json.dumps(out, indent=2)+"\n")
-    md = ["## Macro #2 Full-Wave EM Results (`kneel130_dco_ind_2n0` — `A-08: OPEN`)","","| Solver:Level | Band | `L@2.44G` | `R_s@2.44G` | `Q@2.44G` | Peak Q | SRF (GHz) | Passive | Sym dS11 |","| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- | ---: |"]
+    md = ["## Macro #2 Full-Wave EM Results (`kneel130_dco_ind_2n0` — `A-08: OPEN`)","","| Solver:Level | Band | `L@2.44G` | `R_s@2.44G` | `Q@2.44G` | Peak Q | SRF (GHz) | Sym dS11 | Sanity |","| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |"]
     for r in out["runs"]:
-        m=r["metrics"]; cf=m["ct_floating"]; bp=cf["ble_points"]["2.440GHz"]
-        md.append(f"| `{r['solver']}:{r['level']}` | {m['f_min_GHz']:.2f}-{m['f_max_GHz']:.2f} | {bp['L_nH']:.3f} nH | {bp['R_s_ohm']:.3f} ohm | {bp['Q']:.2f} | {cf['peak_Q']:.2f}@{cf['peak_Q_GHz']:.1f} | {cf['srf_GHz']} | {'YES' if m['passive'] else 'NO'} | {m['pn_symmetry_max_dS11']:.4f} |")
+        m=r["metrics"]; cf=m["ct_floating"]; bp=cf["ble_points"]["2.440GHz"]; ok=r["physics_gate"]["valid"]
+        md.append(f"| `{r['solver']}:{r['level']}` | {m['f_min_GHz']:.2f}-{m['f_max_GHz']:.2f} | {bp['L_nH']:.3f} nH | {bp['R_s_ohm']:.3f} ohm | {bp['Q']:.2f} | {cf['peak_Q']:.2f}@{cf['peak_Q_GHz']:.1f} | {cf['srf_GHz']} | {m['pn_symmetry_max_dS11']:.4f} | {'VALID' if ok else 'REJECTED'} |")
     if sd: md.append(f"\n- **Palace vs openEMS (2.44 GHz):** dL={sd['dL_2p44GHz_pct']:+.2f}%, dQ={sd['dQ_2p44GHz_pct']:+.2f}%, dSRF={sd['dSRF_GHz']} GHz")
     md.append(f"- **`snp2le`:** `{fm['status']}` (`{fm.get('model_type')}`) | `ngspice` check: `{vm.get('status')}` (RMSE `{vm.get('rel_z_rmse_pct')}%`)")
-    mt = "\n".join(md)+"\n"; (od/"em_summary.md").write_text(mt, encoding="utf-8"); print(mt); return 0
+    mt = "\n".join(md)+"\n"; (od/"em_summary.md").write_text(mt, encoding="utf-8"); print(mt)
+    return 0 if pri else 1
 
 if __name__ == "__main__": raise SystemExit(main())

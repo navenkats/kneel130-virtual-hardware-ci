@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
-"""KNEEL-130 Macro #2 Independent Cross-Check: openEMS EC-FDTD (3 ports)."""
+"""KNEEL-130 Macro #2 Cross-Check: openEMS EC-FDTD (homogenized TopVia2 pillars)."""
 from __future__ import annotations
 import argparse, json, os, time, traceback
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
-FALLBACK_STACK = {"source":"IHP_SG13G2_PUBLIC_SPEC_FALLBACK","sub_thickness_um":200.0,"sub_eps_r":11.9,"sub_sigma_S_m":2.0,"epi_thickness_um":3.75,"epi_sigma_S_m":5.0,"sio2_eps_r":4.1,"pass_thickness_um":1.5,"pass_eps_r":7.0,"tm1_z_bot_um":6.43,"tm1_z_top_um":8.43,"tm1_sigma_S_m":2.78e7,"tm2_z_bot_um":11.23,"tm2_z_top_um":14.23,"tm2_sigma_S_m":3.03e7,"tv2_sigma_S_m":1.6e7}
+FALLBACK_STACK = {
+    "source":"IHP_SG13G2_PUBLIC_SPEC_FALLBACK","sub_thickness_um":180.0,"sub_eps_r":11.9,"sub_sigma_S_m":2.0,
+    "epi_thickness_um":3.75,"epi_sigma_S_m":5.0,"sio2_eps_r":4.1,"sio2_total_um":15.7303,"pass_thickness_um":0.4,"pass_eps_r":6.6,
+    "tm1_z_bot_um":6.4303,"tm1_z_top_um":8.4303,"tm1_sigma_S_m":2.78e7,"tm2_z_bot_um":11.2303,"tm2_z_top_um":14.2303,"tm2_sigma_S_m":3.03e7,"tv2_sigma_S_m":3.143e6,
+}
 OPENEMS_LEVELS = {
-    "L1_coarse": {"refined_xy_um":2.0,"outer_xy_um":20.0,"air_xy_um":100.0,"air_z_top_um":120.0,"end_criteria":1e-3,"max_nr_ts":120000},
-    "L2_medium": {"refined_xy_um":1.0,"outer_xy_um":14.0,"air_xy_um":120.0,"air_z_top_um":140.0,"end_criteria":3e-4,"max_nr_ts":250000},
+    "L1_coarse":{"refined_xy_um":2.0,"outer_xy_um":20.0,"air_xy_um":100.0,"air_z_top_um":120.0,"end_criteria":1e-3,"max_nr_ts":180000},
+    "L2_medium":{"refined_xy_um":1.0,"outer_xy_um":14.0,"air_xy_um":120.0,"air_z_top_um":140.0,"end_criteria":3e-4,"max_nr_ts":300000},
 }
 
-def _safe_float(val: Any, variables: Dict[str, Any]) -> Optional[float]:
+def _safe_float(val: Any, vm: Dict[str, Any]) -> Optional[float]:
     if val is None: return None
-    s = str(val).strip()
-    if s in variables: s = str(variables[s]).strip()
+    s = str(val).strip(); s = str(vm[s]).strip() if s in vm else s
     try: return float(s)
     except ValueError: return None
 
@@ -30,60 +33,71 @@ def resolve_stackup(pre: Dict[str, Any]) -> Dict[str, Any]:
             st["sub_sigma_S_m"]=sg; used.append("sub_sigma_S_m")
             if ep is not None: st["sub_eps_r"]=ep; used.append("sub_eps_r")
         elif "SIO2" in up and ep is not None: st["sio2_eps_r"]=ep; used.append("sio2_eps_r")
+        elif "PASSIV" in up and ep is not None: st["pass_eps_r"]=ep; used.append("pass_eps_r")
+    for dl in xs.get("dielectrics", []):
+        nm = (dl.get("Name") or dl.get("name") or "").upper(); th = _safe_float(dl.get("Thickness") or dl.get("thickness"), vm)
+        if th is None: continue
+        if nm == "SUBSTRATE": st["sub_thickness_um"]=th; used.append("sub_thickness_um")
+        elif nm == "EPI": st["epi_thickness_um"]=th; used.append("epi_thickness_um")
+        elif nm == "SIO2": st["sio2_total_um"]=th; used.append("sio2_total_um")
+        elif "PASSIV" in nm: st["pass_thickness_um"]=th; used.append("pass_thickness_um")
     for lyr in xs.get("metals", []):
         nm = (lyr.get("Name") or lyr.get("name") or "").upper(); zb = _safe_float(lyr.get("Zmin") or lyr.get("zmin"), vm); zt = _safe_float(lyr.get("Zmax") or lyr.get("zmax"), vm)
         if zb is not None and zt is not None:
             if nm == "TOPMETAL1": st["tm1_z_bot_um"],st["tm1_z_top_um"]=zb,zt; used.append("tm1_z")
             elif nm == "TOPMETAL2": st["tm2_z_bot_um"],st["tm2_z_top_um"]=zb,zt; used.append("tm2_z")
+    d_ox = max(0.0, st["sio2_total_um"] - st["tm2_z_top_um"]); d_p = st["pass_thickness_um"]
+    st["cap_thickness_um"] = round(d_ox + d_p, 4)
+    st["cap_eps_eff"] = round((d_ox + d_p) / max(1e-9, d_ox/st["sio2_eps_r"] + d_p/st["pass_eps_r"]), 4)
     if used: st["source"] = f"HYBRID_XML ({len(used)} fields from {xs.get('path')})"
     st["xml_fields_applied"] = used; return st
+
+def _poly_area(pts: np.ndarray) -> float:
+    x, y = pts[:,0], pts[:,1]; return 0.5 * float(abs(np.dot(x, np.roll(y,-1)) - np.dot(y, np.roll(x,-1))))
+
+def cluster_via_arrays(vpolys: List[np.ndarray], tol_um: float = 4.0) -> List[Dict[str, Any]]:
+    bx = [[float(p[:,0].min()), float(p[:,1].min()), float(p[:,0].max()), float(p[:,1].max()), _poly_area(p)] for p in vpolys]
+    used = [False]*len(bx); out: List[Dict[str, Any]] = []
+    for i in range(len(bx)):
+        if used[i]: continue
+        grp = [i]; used[i] = True; q = [i]
+        while q:
+            a = bx[q.pop()]
+            for j in range(len(bx)):
+                if used[j]: continue
+                b = bx[j]
+                if not (b[2]+tol_um<a[0] or b[0]-tol_um>a[2] or b[3]+tol_um<a[1] or b[1]-tol_um>a[3]):
+                    used[j] = True; grp.append(j); q.append(j)
+        x0,y0 = min(bx[k][0] for k in grp), min(bx[k][1] for k in grp)
+        x1,y1 = max(bx[k][2] for k in grp), max(bx[k][3] for k in grp)
+        ma = sum(bx[k][4] for k in grp); ba = max(1e-9, (x1-x0)*(y1-y0))
+        out.append({"box_um":[round(x0,3),round(y0,3),round(x1,3),round(y1,3)],"cuts":len(grp),"fill_factor":round(ma/ba,4)})
+    return out
+
+def load_geometry(pre: Dict[str, Any]) -> Tuple[Dict[Tuple[int,int], List[np.ndarray]], List[float]]:
+    gm = pre["geometry_audit"]; d = json.loads(Path(gm["geom_dump_json"]).read_text(encoding="utf-8"))
+    return {tuple(int(x) for x in k.split("/")): [np.asarray(p, dtype=float) for p in pl] for k, pl in d["polygons_by_layer"].items()}, list(d["bbox_um"])
 
 def write_s3p(fg: np.ndarray, s: np.ndarray, path: Path, z0: float = 50.0) -> None:
     with path.open("w", encoding="utf-8") as fh:
         fh.write(f"! KNEEL-130 kneel130_dco_ind_2n0 openEMS EC-FDTD\n# GHz S RI R {z0:.1f}\n")
         for k, f in enumerate(fg): fh.write(f"{f:.8f} " + " ".join(f"{s[k,i,j].real:.8e} {s[k,i,j].imag:.8e}" for i in range(3) for j in range(3)) + "\n")
 
-def load_geometry(pre: Dict[str, Any]) -> Tuple[Dict[Tuple[int, int], List[np.ndarray]], List[float]]:
-    gm = pre["geometry_audit"]
-    ds = gm.get("geom_dump_json")
-    if ds and Path(ds).exists():
-        d = json.loads(Path(ds).read_text(encoding="utf-8"))
-        return {tuple(int(x) for x in k.split("/")): [np.asarray(p, dtype=float) for p in pl] for k, pl in d["polygons_by_layer"].items()}, list(d["bbox_um"])
-    gp = Path(gm["em_ports_gds"])
-    try:
-        import gdstk
-        lib = gdstk.read_gds(str(gp)); top = lib.top_level()[0]; bb = top.bounding_box(); polys = {}
-        for p in top.polygons: polys.setdefault((p.layer, p.datatype), []).append(np.asarray(p.points, dtype=float))
-        return polys, [float(bb[0][0]), float(bb[0][1]), float(bb[1][0]), float(bb[1][1])]
-    except Exception: pass
-    try:
-        import klayout.db as db
-        ly = db.Layout(); ly.read(str(gp)); top = ly.top_cells()[0]; dbu = ly.dbu; bb = top.bbox(); polys = {}
-        for li in ly.layer_indices():
-            inf = ly.get_info(li); ld = (int(inf.layer), int(inf.datatype))
-            for sh in top.shapes(li).each():
-                if sh.is_box() or sh.is_polygon() or sh.is_path():
-                    poly = sh.polygon.resolved_holes()
-                    polys.setdefault(ld, []).append(np.asarray([[pt.x*dbu, pt.y*dbu] for pt in poly.each_point_hull()], dtype=float))
-        return polys, [bb.left*dbu, bb.bottom*dbu, bb.right*dbu, bb.top*dbu]
-    except Exception: pass
-    import gdspy
-    lib = gdspy.GdsLibrary(infile=str(gp)); top = lib.top_level()[0]; bb = top.get_bounding_box()
-    return {tuple(ld): [np.asarray(p, dtype=float) for p in pl] for ld, pl in top.get_polygons(by_spec=True).items()}, [float(bb[0][0]), float(bb[0][1]), float(bb[1][0]), float(bb[1][1])]
-
 def run_level(lv: str, pre: Dict[str, Any], out_root: Path, fg: np.ndarray, nthr: int) -> Dict[str, Any]:
     from CSXCAD import ContinuousStructure
     from CSXCAD.SmoothMeshLines import SmoothMeshLines
     from openEMS import openEMS
     cfg = OPENEMS_LEVELS[lv]; ld = out_root / lv; ld.mkdir(parents=True, exist_ok=True)
-    meta: Dict[str, Any] = {"solver":"openEMS_EC_FDTD","level":lv,"status":"RUNNING","config":cfg}; t0 = time.monotonic()
+    meta: Dict[str, Any] = {"solver":"openEMS_EC_FDTD","level":lv,"status":"RUNNING","config":cfg,"via_model":"homogenized_array_fill_factor"}; t0 = time.monotonic()
     try:
         st = resolve_stackup(pre); meta["stackup_used"] = st
-        polys, bb_flat = load_geometry(pre); bb = ((bb_flat[0], bb_flat[1]), (bb_flat[2], bb_flat[3])); pd = pre["geometry_audit"]["port_definition"]["ports"]; sg = pre["geometry_audit"]["port_definition"]["subgnd_bar_um"]
+        polys, bb = load_geometry(pre); pd = pre["geometry_audit"]["port_definition"]["ports"]; sg = pre["geometry_audit"]["port_definition"]["subgnd_bar_um"]
+        clusters = cluster_via_arrays(polys.get((133,0), [])); meta["via_clusters"] = clusters
+        if not clusters: raise RuntimeError("No TopVia2 (133/0) polygons found!")
         if cfg["refined_xy_um"] > 2.0: raise ValueError("Violates >=2 cells in 4.0 um bevel gap!")
-        x0a,y0a,x1a,y1a = float(bb[0][0])-cfg["air_xy_um"], float(bb[0][1])-cfg["air_xy_um"], float(bb[1][0])+cfg["air_xy_um"], float(bb[1][1])+cfg["air_xy_um"]
-        zsb, zpt, zat = -st["sub_thickness_um"], st["tm2_z_top_um"]+st["pass_thickness_um"], st["tm2_z_top_um"]+st["pass_thickness_um"]+cfg["air_z_top_um"]
-        fhz = fg * 1e9; s_mat = np.zeros((len(fhz), 3, 3), dtype=complex); pnames = ("P","CT","N")
+        x0a,y0a,x1a,y1a = bb[0]-cfg["air_xy_um"], bb[1]-cfg["air_xy_um"], bb[2]+cfg["air_xy_um"], bb[3]+cfg["air_xy_um"]
+        zsb, zpt = -st["sub_thickness_um"], st["tm2_z_top_um"] + st["cap_thickness_um"]; zat = zpt + cfg["air_z_top_um"]
+        fhz = fg*1e9; s_mat = np.zeros((len(fhz),3,3), dtype=complex); pnames = ("P","CT","N")
         for ei, en in enumerate(pnames):
             sp = ld / f"ex_port{ei+1}_{en}"; sp.mkdir(parents=True, exist_ok=True)
             fd = openEMS(NrTS=cfg["max_nr_ts"], EndCriteria=cfg["end_criteria"])
@@ -92,18 +106,16 @@ def run_level(lv: str, pre: Dict[str, Any], out_root: Path, fg: np.ndarray, nthr
             csx.AddMaterial("Silicon", epsilon=st["sub_eps_r"], kappa=st["sub_sigma_S_m"]).AddBox([x0a,y0a,zsb],[x1a,y1a,-st["epi_thickness_um"]], priority=1)
             csx.AddMaterial("EPI", epsilon=st["sub_eps_r"], kappa=st["epi_sigma_S_m"]).AddBox([x0a,y0a,-st["epi_thickness_um"]],[x1a,y1a,0.0], priority=1)
             csx.AddMaterial("SiO2", epsilon=st["sio2_eps_r"], kappa=0.0).AddBox([x0a,y0a,0.0],[x1a,y1a,st["tm2_z_top_um"]], priority=1)
-            csx.AddMaterial("Passivation", epsilon=st["pass_eps_r"], kappa=0.0).AddBox([x0a,y0a,st["tm2_z_top_um"]],[x1a,y1a,zpt], priority=1)
+            csx.AddMaterial("CapDielEff", epsilon=st["cap_eps_eff"], kappa=0.0).AddBox([x0a,y0a,st["tm2_z_top_um"]],[x1a,y1a,zpt], priority=1)
             csx.AddMetal("SUBGND").AddBox([sg[0],sg[1],0.0],[sg[2],sg[3],0.0], priority=200)
             mt2 = csx.AddMaterial("TopMetal2", kappa=st["tm2_sigma_S_m"])
             for pts in polys.get((134,0),[]): mt2.AddLinPoly(pts.T, norm_dir="z", elevation=st["tm2_z_bot_um"], length=st["tm2_z_top_um"]-st["tm2_z_bot_um"], priority=200)
             mt1 = csx.AddMaterial("TopMetal1", kappa=st["tm1_sigma_S_m"])
             for pts in polys.get((126,0),[]): mt1.AddLinPoly(pts.T, norm_dir="z", elevation=st["tm1_z_bot_um"], length=st["tm1_z_top_um"]-st["tm1_z_bot_um"], priority=200)
-            mv2 = csx.AddMaterial("TopVia2", kappa=st["tv2_sigma_S_m"])
-            for pts in polys.get((133,0),[]): mv2.AddLinPoly(pts.T, norm_dir="z", elevation=st["tm1_z_top_um"], length=st["tm2_z_bot_um"]-st["tm1_z_top_um"], priority=210)
-            lps = []
-            for pi, pn in enumerate(pnames):
-                bx = pd[pn]["box_um"]
-                lps.append(fd.AddLumpedPort(pi+1, 50.0, [bx[0],bx[1],0.0], [bx[2],bx[3],st["tm2_z_bot_um"]], "z", 1.0 if pi==ei else 0.0, priority=500))
+            for ci, cl in enumerate(clusters):
+                bx = cl["box_um"]; keff = st["tv2_sigma_S_m"] * cl["fill_factor"]
+                csx.AddMaterial(f"TopVia2_Array_{ci}", kappa=keff).AddBox([bx[0],bx[1],st["tm1_z_top_um"]],[bx[2],bx[3],st["tm2_z_bot_um"]], priority=210)
+            lps = [fd.AddLumpedPort(pi+1, 50.0, [pd[pn]["box_um"][0],pd[pn]["box_um"][1],0.0], [pd[pn]["box_um"][2],pd[pn]["box_um"][3],st["tm2_z_bot_um"]], "z", 1.0 if pi==ei else 0.0, priority=500) for pi, pn in enumerate(pnames)]
             res = cfg["refined_xy_um"]; xl = [-145.0,-35.0,35.0,145.0]; yl = [-176.0,-158.0,-135.0,108.0,136.0]
             for pn in pnames: bx=pd[pn]["box_um"]; xl+=[bx[0],bx[2]]; yl+=[bx[1],bx[3]]
             m.AddLine("x", sorted(set(list(np.arange(-136.0,136.1,res))+xl+[x0a,x1a])))
@@ -113,10 +125,15 @@ def run_level(lv: str, pre: Dict[str, Any], out_root: Path, fg: np.ndarray, nthr
             zs = [zsb,-st["epi_thickness_um"],0.0,st["tm1_z_bot_um"],0.5*(st["tm1_z_bot_um"]+st["tm1_z_top_um"]),st["tm1_z_top_um"],0.5*(st["tm1_z_top_um"]+st["tm2_z_bot_um"]),st["tm2_z_bot_um"],0.5*(st["tm2_z_bot_um"]+st["tm2_z_top_um"]),st["tm2_z_top_um"],zpt,zat]
             m.AddLine("z", sorted(set(zs))); m.SetLines("z", SmoothMeshLines(m.GetLines("z"), 25.0, ratio=1.4))
             if ei == 0:
-                nx,ny,nz = len(m.GetLines("x")), len(m.GetLines("y")), len(m.GetLines("z"))
-                meta["mesh_lines"] = {"nx":nx,"ny":ny,"nz":nz,"total_cells":nx*ny*nz}; print(f"[openEMS {lv}] {nx}x{ny}x{nz}={nx*ny*nz:,}", flush=True)
-            fd.Run(str(sp), cleanup=False, numThreads=nthr, verbose=1)
-            ui = None
+                xm, ym = m.GetLines("x"), m.GetLines("y"); hits = []
+                for cl in clusters:
+                    bx = cl["box_um"]; hx = sum(bx[0]<x<bx[2] for x in xm); hy = sum(bx[1]<y<bx[3] for y in ym)
+                    hits.append({"box_um":bx,"x_lines_inside":hx,"y_lines_inside":hy})
+                    if hx < 2 or hy < 2: raise RuntimeError(f"Disconnected via pillar {bx}: hx={hx}, hy={hy}")
+                meta["via_grid_hits"] = hits
+                meta["mesh_lines"] = {"nx":len(xm),"ny":len(ym),"nz":len(m.GetLines("z")),"total_cells":len(xm)*len(ym)*len(m.GetLines("z"))}
+                print(f"[openEMS {lv}] {len(xm)}x{len(ym)}x{len(m.GetLines('z'))}={meta['mesh_lines']['total_cells']:,} | via_hits={hits}", flush=True)
+            fd.Run(str(sp), cleanup=False, numThreads=nthr, verbose=1); ui = None
             for pi, lp in enumerate(lps):
                 lp.CalcPort(str(sp), fhz, ref_impedance=50.0)
                 if pi == ei: ui = lp.uf_inc
