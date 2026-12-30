@@ -3,7 +3,7 @@
 from __future__ import annotations
 import argparse, json, os, time, traceback
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
 FALLBACK_STACK = {"source":"IHP_SG13G2_PUBLIC_SPEC_FALLBACK","sub_thickness_um":200.0,"sub_eps_r":11.9,"sub_sigma_S_m":2.0,"epi_thickness_um":3.75,"epi_sigma_S_m":5.0,"sio2_eps_r":4.1,"pass_thickness_um":1.5,"pass_eps_r":7.0,"tm1_z_bot_um":6.43,"tm1_z_top_um":8.43,"tm1_sigma_S_m":2.78e7,"tm2_z_bot_um":11.23,"tm2_z_top_um":14.23,"tm2_sigma_S_m":3.03e7,"tv2_sigma_S_m":1.6e7}
@@ -12,24 +12,29 @@ OPENEMS_LEVELS = {
     "L2_medium": {"refined_xy_um":1.0,"outer_xy_um":14.0,"air_xy_um":120.0,"air_z_top_um":140.0,"end_criteria":3e-4,"max_nr_ts":250000},
 }
 
+def _safe_float(val: Any, variables: Dict[str, Any]) -> Optional[float]:
+    if val is None: return None
+    s = str(val).strip()
+    if s in variables: s = str(variables[s]).strip()
+    try: return float(s)
+    except ValueError: return None
+
 def resolve_stackup(pre: Dict[str, Any]) -> Dict[str, Any]:
-    st = dict(FALLBACK_STACK); xs = pre.get("stackup_summary", {}); used: List[str] = []
+    st = dict(FALLBACK_STACK); xs = pre.get("stackup_summary", {}); vm = xs.get("variables", {}) if isinstance(xs.get("variables"), dict) else {}; used: List[str] = []
     for mn, ma in xs.get("materials", {}).items():
-        up = mn.upper(); sg = ma.get("Conductivity") or ma.get("conductivity"); ep = ma.get("Permittivity") or ma.get("permittivity")
-        if "TOPMETAL2" in up and sg: st["tm2_sigma_S_m"]=float(sg); used.append("tm2_sigma_S_m")
-        elif "TOPMETAL1" in up and sg: st["tm1_sigma_S_m"]=float(sg); used.append("tm1_sigma_S_m")
-        elif "TOPVIA2" in up and sg: st["tv2_sigma_S_m"]=float(sg); used.append("tv2_sigma_S_m")
-        elif up in ("SILICON","SUBSTRATE","SI") and sg:
-            st["sub_sigma_S_m"]=float(sg); used.append("sub_sigma_S_m")
-            if ep: st["sub_eps_r"]=float(ep); used.append("sub_eps_r")
-        elif "SIO2" in up and ep: st["sio2_eps_r"]=float(ep); used.append("sio2_eps_r")
+        up = mn.upper(); sg = _safe_float(ma.get("Conductivity") or ma.get("conductivity"), vm); ep = _safe_float(ma.get("Permittivity") or ma.get("permittivity"), vm)
+        if "TOPMETAL2" in up and sg is not None: st["tm2_sigma_S_m"]=sg; used.append("tm2_sigma_S_m")
+        elif "TOPMETAL1" in up and sg is not None: st["tm1_sigma_S_m"]=sg; used.append("tm1_sigma_S_m")
+        elif "TOPVIA2" in up and sg is not None: st["tv2_sigma_S_m"]=sg; used.append("tv2_sigma_S_m")
+        elif up in ("SILICON","SUBSTRATE","SI") and sg is not None:
+            st["sub_sigma_S_m"]=sg; used.append("sub_sigma_S_m")
+            if ep is not None: st["sub_eps_r"]=ep; used.append("sub_eps_r")
+        elif "SIO2" in up and ep is not None: st["sio2_eps_r"]=ep; used.append("sio2_eps_r")
     for lyr in xs.get("metals", []):
-        nm = (lyr.get("Name") or lyr.get("name") or "").upper(); zb = lyr.get("Zmin") or lyr.get("zmin"); zt = lyr.get("Zmax") or lyr.get("zmax")
+        nm = (lyr.get("Name") or lyr.get("name") or "").upper(); zb = _safe_float(lyr.get("Zmin") or lyr.get("zmin"), vm); zt = _safe_float(lyr.get("Zmax") or lyr.get("zmax"), vm)
         if zb is not None and zt is not None:
-            try:
-                if nm == "TOPMETAL1": st["tm1_z_bot_um"],st["tm1_z_top_um"]=float(zb),float(zt); used.append("tm1_z")
-                elif nm == "TOPMETAL2": st["tm2_z_bot_um"],st["tm2_z_top_um"]=float(zb),float(zt); used.append("tm2_z")
-            except ValueError: pass
+            if nm == "TOPMETAL1": st["tm1_z_bot_um"],st["tm1_z_top_um"]=zb,zt; used.append("tm1_z")
+            elif nm == "TOPMETAL2": st["tm2_z_bot_um"],st["tm2_z_top_um"]=zb,zt; used.append("tm2_z")
     if used: st["source"] = f"HYBRID_XML ({len(used)} fields from {xs.get('path')})"
     st["xml_fields_applied"] = used; return st
 
