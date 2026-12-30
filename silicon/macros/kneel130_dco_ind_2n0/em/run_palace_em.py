@@ -20,14 +20,17 @@ def get_avail_ram_gb() -> float:
     return 0.0
 
 def find_palace_cmd() -> Optional[List[str]]:
-    for bn in ("palace","palace-real","palace-x86_64"):
+    for cand in (Path("/foss/tools/palace/bin/palace-x86_64.bin"), Path("/foss/tools/palace/bin/palace-real")):
+        if cand.is_file() and os.access(cand, os.X_OK): return [str(cand)]
+    for root in (Path("/foss/tools/palace"), Path("/foss/tools")):
+        if root.exists():
+            for c in sorted(root.rglob("palace-x86_64.bin")):
+                if c.is_file() and os.access(c, os.X_OK): return [str(c)]
+    for bn in ("palace-x86_64.bin","palace-real","palace-x86_64","palace"):
         p = shutil.which(bn)
         if p: return [p]
-    for rt in (Path("/foss/tools/palace"), Path("/foss/tools")):
-        if rt.exists():
-            for c in rt.rglob("palace*"):
-                if c.is_file() and os.access(c, os.X_OK) and c.name in ("palace","palace-real","palace-x86_64"): return [str(c)]
     return None
+
 
 def convert_palace_csv_to_s3p(csv_path: Path, s3p_path: Path, z0: float = 50.0) -> bool:
     if not csv_path.exists(): return False
@@ -100,19 +103,33 @@ def run_single_level(lv: str, pre: Dict[str,Any], od: Path, f0: float, f1: float
     meta: Dict[str,Any] = {"solver":"gds2palace_palace","level":lv,"status":"SKIPPED","avail_ram_gb_before":round(av,2),"config":cfg,"freq_ghz":[f0,f1,df]}
     if av>0 and av<cfg["min_avail_ram_gb"]:
         meta["status"]="SKIPPED_LOW_RAM"; meta["reason"]=f"{av:.2f} GB < {cfg['min_avail_ram_gb']:.2f} GB"
-        (ld/"mesh_level_meta.json").write_text(json.dumps(meta, indent=2)+"\n"); print(f"[Palace {lv}] SKIPPED_LOW_RAM", flush=True); return meta
+        (ld/"mesh_level_meta.json").write_text(json.dumps(meta, indent=2, default=str)+"\n"); print(f"[Palace {lv}] SKIPPED_LOW_RAM", flush=True); return meta
     pcmd = find_palace_cmd(); xp = pre.get("selected_stackup_xml")
     if not pcmd or not xp:
-        meta["status"]="FAILED_NO_PALACE_OR_XML"; (ld/"mesh_level_meta.json").write_text(json.dumps(meta, indent=2)+"\n"); return meta
+        meta["status"]="FAILED_NO_PALACE_OR_XML"; (ld/"mesh_level_meta.json").write_text(json.dumps(meta, indent=2, default=str)+"\n"); return meta
     t0 = time.monotonic()
     try:
         bm = build_gds2palace_model(Path(pre["geometry_audit"]["em_ports_gds"]), Path(xp), ld, cfg, f0, f1, df); meta["build_meta"] = bm
         cj = Path(bm["config_hint"]) if (bm.get("config_hint") and Path(bm["config_hint"]).exists()) else next(iter(sorted(ld.rglob("config.json"))), None)
         if not cj: raise FileNotFoundError(f"No config.json in {ld}")
-        mp = shutil.which("mpirun"); eff_np = min(npr, 2) if lv != "L3_fine" else npr; cmd = ([mp,"--allow-run-as-root","--oversubscribe","-np",str(eff_np)]+pcmd+[str(cj)]) if (mp and eff_np>1) else (pcmd+[str(cj)])
-        meta["exec_cmd"] = cmd; print(f"[Palace {lv}] {' '.join(cmd)}", flush=True)
+        run_env = dict(os.environ, OMPI_ALLOW_RUN_AS_ROOT="1", OMPI_ALLOW_RUN_AS_ROOT_CONFIRM="1", OMP_NUM_THREADS="1")
+        pl = [d for d in ("/foss/tools/palace/lib", "/foss/tools/palace/lib64") if Path(d).is_dir()]
+        if pl: run_env["LD_LIBRARY_PATH"] = ":".join(pl + ([run_env["LD_LIBRARY_PATH"]] if run_env.get("LD_LIBRARY_PATH") else []))
+        hdr = Path(pcmd[0]).read_bytes()[:64] if Path(pcmd[0]).is_file() else b""
+        is_wrap = (Path(pcmd[0]).name == "palace") or hdr.startswith(b"#!")
+        mp = shutil.which("mpirun"); eff_np = min(npr, 2) if lv != "L3_fine" else npr
+        cmd = [pcmd[0], "-np", str(eff_np), str(cj)] if is_wrap else (([mp,"--allow-run-as-root","--oversubscribe","-np",str(eff_np)]+pcmd+[str(cj)]) if (mp and eff_np>1) else (pcmd+[str(cj)]))
+        meta["exec_cmd"] = cmd; meta["is_wrapper"] = is_wrap; print(f"[Palace {lv}] " + " ".join(cmd), flush=True)
         with (ld/"palace_solver.log").open("w", encoding="utf-8") as lf:
-            p = subprocess.run(cmd, cwd=str(cj.parent), stdout=lf, stderr=subprocess.STDOUT, timeout=tsec, check=False)
+            p = subprocess.run(cmd, cwd=str(cj.parent), env=run_env, stdout=lf, stderr=subprocess.STDOUT, timeout=tsec, check=False)
+        if p.returncode != 0 and not is_wrap:
+            _t0 = (ld/"palace_solver.log").read_text(encoding="utf-8", errors="replace") if (ld/"palace_solver.log").exists() else ""
+            if p.returncode == 127 or "shared libraries" in _t0:
+                w = "/foss/tools/palace/bin/palace"
+                if Path(w).is_file() and os.access(w, os.X_OK):
+                    fb = [w, str(cj)]; meta["fallback_cmd"] = fb; print(f"[Palace {lv} FB] " + " ".join(fb), flush=True)
+                    with (ld/"palace_solver.log").open("a", encoding="utf-8") as lf:
+                        lf.write("\n=== FALLBACK WRAPPER ===\n"); p = subprocess.run(fb, cwd=str(cj.parent), env=run_env, stdout=lf, stderr=subprocess.STDOUT, timeout=tsec, check=False)
         meta["return_code"]=p.returncode; meta["wall_time_s"]=round(time.monotonic()-t0,2); meta["peak_rss_mb"]=round(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss/1024.0,1)
         if p.returncode != 0:
             meta["status"] = f"FAILED_RC_{p.returncode}"
@@ -134,7 +151,7 @@ def run_single_level(lv: str, pre: Dict[str,Any], od: Path, f0: float, f1: float
                     if mc and mc.exists(): meta["csv_headers"] = mc.read_text(encoding="utf-8", errors="replace").splitlines()[:5]
     except subprocess.TimeoutExpired: meta["status"]="TIMEOUT"; meta["wall_time_s"]=round(time.monotonic()-t0,2)
     except Exception as ex: meta["status"]="ERROR"; meta["error"]=str(ex); meta["traceback"]=traceback.format_exc()[-2500:]; meta["wall_time_s"]=round(time.monotonic()-t0,2)
-    (ld/"mesh_level_meta.json").write_text(json.dumps(meta, indent=2)+"\n"); return meta
+    (ld/"mesh_level_meta.json").write_text(json.dumps(meta, indent=2, default=str)+"\n"); return meta
 
 def main() -> int:
     ap = argparse.ArgumentParser()

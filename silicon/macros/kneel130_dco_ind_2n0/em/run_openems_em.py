@@ -127,11 +127,11 @@ def run_level(lv: str, pre: Dict[str, Any], out_root: Path, fg: np.ndarray, nthr
             if ei == 0:
                 xm, ym = m.GetLines("x"), m.GetLines("y"); hits = []
                 for cl in clusters:
-                    bx = cl["box_um"]; hx = sum(bx[0]<x<bx[2] for x in xm); hy = sum(bx[1]<y<bx[3] for y in ym)
+                    bx = cl["box_um"]; hx = int(sum(1 for x in xm if bx[0]<float(x)<bx[2])); hy = int(sum(1 for y in ym if bx[1]<float(y)<bx[3]))
                     hits.append({"box_um":bx,"x_lines_inside":hx,"y_lines_inside":hy})
                     if hx < 2 or hy < 2: raise RuntimeError(f"Disconnected via pillar {bx}: hx={hx}, hy={hy}")
                 meta["via_grid_hits"] = hits
-                meta["mesh_lines"] = {"nx":len(xm),"ny":len(ym),"nz":len(m.GetLines("z")),"total_cells":len(xm)*len(ym)*len(m.GetLines("z"))}
+                meta["mesh_lines"] = {"nx":int(len(xm)),"ny":int(len(ym)),"nz":int(len(m.GetLines("z"))),"total_cells":int(len(xm)*len(ym)*len(m.GetLines("z")))}
                 print(f"[openEMS {lv}] {len(xm)}x{len(ym)}x{len(m.GetLines('z'))}={meta['mesh_lines']['total_cells']:,} | via_hits={hits}", flush=True)
             fd.Run(str(sp), cleanup=False, numThreads=nthr, verbose=1); ui = None
             for pi, lp in enumerate(lps):
@@ -143,7 +143,7 @@ def run_level(lv: str, pre: Dict[str, Any], out_root: Path, fg: np.ndarray, nthr
         meta.update({"status":"OK","s3p_path":str(s3p),"wall_time_s":round(time.monotonic()-t0,2)})
     except Exception as ex:
         meta.update({"status":"ERROR","error":str(ex),"traceback":traceback.format_exc()[-2000:],"wall_time_s":round(time.monotonic()-t0,2)})
-    (ld/"mesh_level_meta.json").write_text(json.dumps(meta, indent=2)+"\n"); return meta
+    (ld/"mesh_level_meta.json").write_text(json.dumps(meta, indent=2, default=str)+"\n"); return meta
 
 def main() -> int:
     ap = argparse.ArgumentParser()
@@ -154,7 +154,7 @@ def main() -> int:
     args = ap.parse_args(); od = Path(args.out).resolve(); od.mkdir(parents=True, exist_ok=True)
     pre = json.loads(Path(args.preflight).read_text(encoding="utf-8")); fg = np.linspace(args.fstart_ghz, args.fstop_ghz, args.npts)
     lvs = [run_level(x.strip(), pre, od, fg, args.threads) for x in args.levels.split(",") if x.strip() in OPENEMS_LEVELS]
-    (od/"openems_run_summary.json").write_text(json.dumps({"solver":"openEMS_EC_FDTD","levels":lvs}, indent=2)+"\n")
+    (od/"openems_run_summary.json").write_text(json.dumps({"solver":"openEMS_EC_FDTD","levels":lvs}, indent=2, default=str)+"\n")
     print(json.dumps({x["level"]: x["status"] for x in lvs}, indent=2))
     return 0 if any(x["status"]=="OK" for x in lvs) else 1
 

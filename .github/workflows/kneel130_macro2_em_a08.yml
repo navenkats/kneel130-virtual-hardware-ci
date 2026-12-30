@@ -53,7 +53,7 @@ jobs:
           LD_NEW="${LD_LIBRARY_PATH:-}"; for ld in /foss/tools/lib /foss/tools/lib64 /foss/tools/*/lib /foss/tools/*/lib64; do if [ -d "$ld" ]; then LD_NEW="${ld}${LD_NEW:+:${LD_NEW}}"; fi; done
           PY_NEW="${PYTHONPATH:-}"; for pp in /foss/tools/*/lib/python*/site-packages /foss/tools/*/lib/python*/dist-packages /foss/tools/*/local/lib/python*/dist-packages /foss/tools/*/local/lib/python*/site-packages; do if [ -d "$pp" ]; then PY_NEW="${pp}${PY_NEW:+:${PY_NEW}}"; fi; done
           export LD_LIBRARY_PATH="${LD_NEW}" PYTHONPATH="${PY_NEW}" PDK_ROOT="${PDK_ROOT:-/foss/pdks}" PDK="ihp-sg13g2" QT_QPA_PLATFORM=offscreen
-          python3 silicon/macros/kneel130_dco_ind_2n0/em/run_palace_em.py --levels "${PAL_LEVELS}" --fstop-ghz "${FSTOP_GHZ}" --np "$(nproc)" --timeout-sec 3000
+          python3 silicon/macros/kneel130_dco_ind_2n0/em/run_palace_em.py --levels "${PAL_LEVELS}" --fstop-ghz "${FSTOP_GHZ}" --np "$(nproc)" --timeout-sec 2400
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: kneel130-a08-palace-em, retention-days: 30, path: em_a08_results/palace/ }
