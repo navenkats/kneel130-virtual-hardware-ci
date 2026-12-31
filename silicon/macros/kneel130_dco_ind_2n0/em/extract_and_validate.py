@@ -126,7 +126,13 @@ def run_snp2le_fit(s3p: Path, fg: np.ndarray, s3: np.ndarray, z0: float, od: Pat
         except Exception as ex: logs.append(f"=== {tag} EXC ===\n{ex}")
     (od/"snp2le_fit.log").write_text("\n\n".join(logs), encoding="utf-8")
     if best is None: return {"source_s3p":str(s3p),"status":"FAILED","spice_model_path":None,"model_type":None,"candidates_tried":tried}
-    shutil.copy2(best[2], sp)
+    _stxt = best[2].read_text(encoding="utf-8", errors="replace")
+    _sm = re.search(r"^\s*\.subckt\s+(\S+)", _stxt, re.I | re.M)
+    if _sm and _sm.group(1) != "kneel130_dco_ind_2n0_em":
+        _oldn = _sm.group(1)
+        _stxt = re.sub(rf"(?i)^(\s*\.(?:subckt|ends)\s+){re.escape(_oldn)}\b", r"\g<1>kneel130_dco_ind_2n0_em", _stxt, flags=re.M)
+        _stxt = _stxt.replace(f"* {_oldn} -", "* kneel130_dco_ind_2n0_em -")
+    sp.write_text(_stxt, encoding="utf-8", newline="\n")
     return {"source_s3p":str(s3p),"status":"OK","model_type":best[1],"spice_model_path":str(sp),"candidates_tried":tried}
 
 def _resolve_ct_pins(sp_text: str, pts: List[str]) -> Tuple[int, int, Optional[int]]:
@@ -200,7 +206,7 @@ def main() -> int:
     for a in ax2: a.set_xlabel("GHz"); a.grid(True,alpha=0.3); a.legend(fontsize=7)
     fig2.tight_layout(); fig2.savefig(od/"em_sparam_overlay.png"); plt.close(fig2)
     vp = sorted([r for r in runs if r["solver"]=="palace" and r["physics_gate"]["valid"]], key=lambda x:{"L1_coarse":1,"L2_medium":2,"L2_tight":3,"L3_fine":4}.get(x["level"], 0))
-    vo = sorted([r for r in runs if r["solver"]=="openems" and r["physics_gate"]["valid"]], key=lambda x:{"L1_coarse":1,"L1_tight":2,"L1_sheet":3,"L2_medium":4}.get(x["level"], 0))
+    vo = sorted([r for r in runs if r["solver"]=="openems" and r["physics_gate"]["valid"] and not any(t in r["level"] for t in ("nosub","pec"))], key=lambda x:{"L1_coarse":1,"L1_tight":2,"L1_sheet":3,"L1_sheet_f12":4,"L2_medium":5}.get(x["level"], 0))
     pri = vp[-1] if vp else (vo[-1] if vo else None); fd = od/"snp2le"
     fm = run_snp2le_fit(Path(pri["s3p"]), pri["f_ghz"], pri["s3"], pri["z0"], fd, pri["metrics"]["ct_floating"]["_curves"]["z_diff"]) if pri else {"status":"SKIPPED_INVALID_EM","model_type":None,"spice_model_path":None}
     vm = validate_spice_in_ngspice(Path(fm["spice_model_path"]), pri["f_ghz"], pri["metrics"]["ct_floating"]["_curves"]["z_diff"], fd) if (pri and fm["status"]=="OK") else {"status":"SKIPPED_NO_MODEL"}
@@ -211,10 +217,10 @@ def main() -> int:
         sd = {"dL_2p44GHz_pct":round((lp-lo)/max(1e-9,lo)*100,2),"dQ_2p44GHz_pct":round((qp-qo)/max(1e-9,qo)*100,2),"dSRF_GHz":round(pm["srf_GHz"]-om["srf_GHz"],3) if (pm["srf_GHz"] and om["srf_GHz"]) else None}
     out = {"assumption_id":"A-08","status":"OPEN_PENDING_HUMAN_REVIEW","primary_reference":f"{pri['solver']}:{pri['level']}" if pri else None,"primary_reference_valid":bool(pri),"runs":[{"solver":r["solver"],"level":r["level"],"s3p":r["s3p"],"physics_gate":r["physics_gate"],"metrics":strip_curves(r["metrics"])} for r in runs],"solver_delta":sd,"snp2le_fit":fm,"snp2le_validation":vm}
     (od/"inductor_em_summary.json").write_text(json.dumps(out, indent=2)+"\n")
-    md = ["## Macro #2 Full-Wave EM Results (`kneel130_dco_ind_2n0` — `A-08: OPEN`)","","| Solver:Level | Band | `L@2.44G` | `R_s@2.44G` | `Q@2.44G` | Peak Q | SRF (GHz) | Sym dS11 | Sanity |","| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |"]
+    md = ["## Macro #2 Full-Wave EM Results (`kneel130_dco_ind_2n0` — `A-08: OPEN`)","","| Solver:Level | Band | `R_dc@0.05G` | `L@2.44G` | `R_s@2.44G` | `Q@2.44G` | Peak Q | SRF (GHz) | Sym dS11 | Sanity |","| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |"]
     for r in out["runs"]:
         m=r["metrics"]; cf=m["ct_floating"]; bp=cf["ble_points"]["2.440GHz"]; ok=r["physics_gate"]["valid"]
-        md.append(f"| `{r['solver']}:{r['level']}` | {m['f_min_GHz']:.2f}-{m['f_max_GHz']:.2f} | {bp['L_nH']:.3f} nH | {bp['R_s_ohm']:.3f} ohm | {bp['Q']:.2f} | {cf['peak_Q']:.2f}@{cf['peak_Q_GHz']:.1f} | {cf['srf_GHz']} | {m['pn_symmetry_max_dS11']:.4f} | {'VALID' if ok else 'REJECTED'} |")
+        md.append(f"| `{r['solver']}:{r['level']}` | {m['f_min_GHz']:.2f}-{m['f_max_GHz']:.2f} | {cf['R_dc_lowest_freq_ohm']:.3f} ohm | {bp['L_nH']:.3f} nH | {bp['R_s_ohm']:.3f} ohm | {bp['Q']:.2f} | {cf['peak_Q']:.2f}@{cf['peak_Q_GHz']:.1f} | {cf['srf_GHz']} | {m['pn_symmetry_max_dS11']:.4f} | {'VALID' if ok else 'REJECTED'} |")
     if vp and vo:
         md.append(""); pm = vp[-1]["metrics"]["ct_floating"]
         for vr in vo:

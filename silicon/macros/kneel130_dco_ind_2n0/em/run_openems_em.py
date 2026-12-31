@@ -15,6 +15,9 @@ OPENEMS_LEVELS = {
     "L1_coarse":{"refined_xy_um":2.0,"outer_xy_um":20.0,"air_xy_um":100.0,"air_z_top_um":120.0,"end_criteria":1e-3,"max_nr_ts":180000,"metal_model":"volume"},
     "L1_tight": {"refined_xy_um":2.0,"outer_xy_um":20.0,"air_xy_um":100.0,"air_z_top_um":120.0,"end_criteria":1e-4,"max_nr_ts":320000,"metal_model":"volume"},
     "L1_sheet": {"refined_xy_um":2.0,"outer_xy_um":20.0,"air_xy_um":100.0,"air_z_top_um":120.0,"end_criteria":1e-4,"max_nr_ts":320000,"metal_model":"sheet"},
+    "L1_sheet_nosub": {"refined_xy_um":2.0,"outer_xy_um":20.0,"air_xy_um":100.0,"air_z_top_um":120.0,"end_criteria":3e-4,"max_nr_ts":220000,"metal_model":"sheet","sub_lossless":True,"excite_f0_ghz":18.0,"excite_fc_ghz":18.0},
+    "L1_sheet_pec":   {"refined_xy_um":2.0,"outer_xy_um":20.0,"air_xy_um":100.0,"air_z_top_um":120.0,"end_criteria":3e-4,"max_nr_ts":220000,"metal_model":"pec","sub_lossless":False,"excite_f0_ghz":18.0,"excite_fc_ghz":18.0},
+    "L1_sheet_f12":   {"refined_xy_um":2.0,"outer_xy_um":20.0,"air_xy_um":100.0,"air_z_top_um":120.0,"end_criteria":3e-4,"max_nr_ts":220000,"metal_model":"sheet","sub_lossless":False,"excite_f0_ghz":12.0,"excite_fc_ghz":12.0},
     "L2_medium":{"refined_xy_um":1.0,"outer_xy_um":14.0,"air_xy_um":120.0,"air_z_top_um":140.0,"end_criteria":3e-4,"max_nr_ts":300000,"metal_model":"volume"},
 }
 
@@ -99,18 +102,23 @@ def run_level(lv: str, pre: Dict[str, Any], out_root: Path, fg: np.ndarray, nthr
         if cfg["refined_xy_um"] > 2.0: raise ValueError("Violates >=2 cells in 4.0 um bevel gap!")
         x0a,y0a,x1a,y1a = bb[0]-cfg["air_xy_um"], bb[1]-cfg["air_xy_um"], bb[2]+cfg["air_xy_um"], bb[3]+cfg["air_xy_um"]
         zsb, zpt = -st["sub_thickness_um"], st["tm2_z_top_um"] + st["cap_thickness_um"]; zat = zpt + cfg["air_z_top_um"]
-        fhz = fg*1e9; s_mat = np.zeros((len(fhz),3,3), dtype=complex); pnames = ("P","CT","N")
+        fhz = fg*1e9; s_mat = np.zeros((len(fhz),3,3), dtype=complex); pnames = ("P","CT","N"); dc_audit = {}
         for ei, en in enumerate(pnames):
             sp = ld / f"ex_port{ei+1}_{en}"; sp.mkdir(parents=True, exist_ok=True)
             fd = openEMS(NrTS=cfg["max_nr_ts"], EndCriteria=cfg["end_criteria"])
-            fd.SetGaussExcite(18.0e9, 18.0e9); fd.SetBoundaryCond(["PML_8","PML_8","PML_8","PML_8","PEC","PML_8"])
+            fd.SetGaussExcite(float(cfg.get("excite_f0_ghz",18.0))*1e9, float(cfg.get("excite_fc_ghz",18.0))*1e9); fd.SetBoundaryCond(["PML_8","PML_8","PML_8","PML_8","PEC","PML_8"])
             csx = ContinuousStructure(); fd.SetCSX(csx); m = csx.GetGrid(); m.SetDeltaUnit(1e-6)
-            csx.AddMaterial("Silicon", epsilon=st["sub_eps_r"], kappa=st["sub_sigma_S_m"]).AddBox([x0a,y0a,zsb],[x1a,y1a,-st["epi_thickness_um"]], priority=1)
-            csx.AddMaterial("EPI", epsilon=st["sub_eps_r"], kappa=st["epi_sigma_S_m"]).AddBox([x0a,y0a,-st["epi_thickness_um"]],[x1a,y1a,0.0], priority=1)
+            csx.AddMaterial("Silicon", epsilon=st["sub_eps_r"], kappa=(0.0 if cfg.get("sub_lossless") else st["sub_sigma_S_m"])).AddBox([x0a,y0a,zsb],[x1a,y1a,-st["epi_thickness_um"]], priority=1)
+            csx.AddMaterial("EPI", epsilon=st["sub_eps_r"], kappa=(0.0 if cfg.get("sub_lossless") else st["epi_sigma_S_m"])).AddBox([x0a,y0a,-st["epi_thickness_um"]],[x1a,y1a,0.0], priority=1)
             csx.AddMaterial("SiO2", epsilon=st["sio2_eps_r"], kappa=0.0).AddBox([x0a,y0a,0.0],[x1a,y1a,st["tm2_z_top_um"]], priority=1)
             csx.AddMaterial("CapDielEff", epsilon=st["cap_eps_eff"], kappa=0.0).AddBox([x0a,y0a,st["tm2_z_top_um"]],[x1a,y1a,zpt], priority=1)
             csx.AddMetal("SUBGND").AddBox([sg[0],sg[1],0.0],[sg[2],sg[3],0.0], priority=200)
-            if cfg.get("metal_model") == "sheet":
+            if cfg.get("metal_model") == "pec":
+                mt2 = csx.AddMetal("TopMetal2_pec")
+                for pts in polys.get((134,0),[]): mt2.AddPolygon(pts.T, norm_dir="z", elevation=st["tm2_z_bot_um"], priority=200)
+                mt1 = csx.AddMetal("TopMetal1_pec")
+                for pts in polys.get((126,0),[]): mt1.AddPolygon(pts.T, norm_dir="z", elevation=st["tm1_z_top_um"], priority=200)
+            elif cfg.get("metal_model") == "sheet":
                 mt2 = csx.AddConductingSheet("TopMetal2_sh", conductivity=st["tm2_sigma_S_m"], thickness=(st["tm2_z_top_um"]-st["tm2_z_bot_um"])*1e-6)
                 for pts in polys.get((134,0),[]): mt2.AddPolygon(pts.T, norm_dir="z", elevation=st["tm2_z_bot_um"], priority=200)
                 mt1 = csx.AddConductingSheet("TopMetal1_sh", conductivity=st["tm1_sigma_S_m"], thickness=(st["tm1_z_top_um"]-st["tm1_z_bot_um"])*1e-6)
@@ -122,7 +130,10 @@ def run_level(lv: str, pre: Dict[str, Any], out_root: Path, fg: np.ndarray, nthr
                 for pts in polys.get((126,0),[]): mt1.AddLinPoly(pts.T, norm_dir="z", elevation=st["tm1_z_bot_um"], length=st["tm1_z_top_um"]-st["tm1_z_bot_um"], priority=200)
             for ci, cl in enumerate(clusters):
                 bx = cl["box_um"]; keff = st["tv2_sigma_S_m"] * cl["fill_factor"]
-                csx.AddMaterial(f"TopVia2_Array_{ci}", kappa=keff).AddBox([bx[0],bx[1],st["tm1_z_top_um"]],[bx[2],bx[3],st["tm2_z_bot_um"]], priority=210)
+                if cfg.get("metal_model") == "pec":
+                    csx.AddMetal(f"TopVia2_PEC_{ci}").AddBox([bx[0],bx[1],st["tm1_z_top_um"]],[bx[2],bx[3],st["tm2_z_bot_um"]], priority=210)
+                else:
+                    csx.AddMaterial(f"TopVia2_Array_{ci}", kappa=keff).AddBox([bx[0],bx[1],st["tm1_z_top_um"]],[bx[2],bx[3],st["tm2_z_bot_um"]], priority=210)
             lps = [fd.AddLumpedPort(pi+1, 50.0, [pd[pn]["box_um"][0],pd[pn]["box_um"][1],0.0], [pd[pn]["box_um"][2],pd[pn]["box_um"][3],st["tm2_z_bot_um"]], "z", 1.0 if pi==ei else 0.0, priority=500) for pi, pn in enumerate(pnames)]
             res = cfg["refined_xy_um"]; xl = [-145.0,-35.0,35.0,145.0]; yl = [-176.0,-158.0,-135.0,108.0,136.0]
             for pn in pnames: bx=pd[pn]["box_um"]; xl+=[bx[0],bx[2]]; yl+=[bx[1],bx[3]]
@@ -157,12 +168,25 @@ def run_level(lv: str, pre: Dict[str, Any], out_root: Path, fg: np.ndarray, nthr
                             _pk = max(v for _, v in _vs); _tl = max(v for _, v in _vs[-max(5, len(_vs)//20):])
                             _tr[_fn] = {"N": len(_vs), "T_ns": round(_vs[-1][0]*1e9, 4), "tail_over_pk": round(_tl/max(1e-30,_pk), 6)}
                 meta["port_tail_ratios"] = _tr; print(f"[openEMS {lv}] ex1 tails={_tr}", flush=True)
+            def _rd(p):
+                return [(float(q[0]),float(q[1])) for ln in p.read_text(encoding="utf-8",errors="replace").splitlines() if ln.strip() and not ln.strip().startswith("%") for q in [ln.split()] if len(q)>=2]
+            def _tz(v): return sum(0.5*(v[i][1]+v[i+1][1])*(v[i+1][0]-v[i][0]) for i in range(len(v)-1))
+            if all((sp/f"port_ut_{k}").exists() and (sp/f"port_it_{k}").exists() for k in (1,2,3)):
+                _u=[_tz(_rd(sp/f"port_ut_{k}")) for k in (1,2,3)]; _ii=[_tz(_rd(sp/f"port_it_{k}")) for k in (1,2,3)]
+                _rh1=abs(_u[0]-_u[1])/max(1e-30,abs(_ii[0])); _rh2=abs(_u[1]-_u[2])/max(1e-30,abs(_ii[2]))
+                dc_audit[en]={"R_h1":round(_rh1,4),"R_h2":round(_rh2,4),"sum":round(_rh1+_rh2,4),"kcl":round(sum(_ii)/max(1e-30,abs(max(_ii,key=abs))),6)}
             ui = None
             for pi, lp in enumerate(lps):
                 lp.CalcPort(str(sp), fhz, ref_impedance=50.0)
                 if pi == ei: ui = lp.uf_inc
             if ui is None: raise RuntimeError(f"Missing uf_inc port {ei+1}")
             for pi, lp in enumerate(lps): s_mat[:,pi,ei] = lp.uf_ref / ui
+        if "CT" in dc_audit:
+            _e2=dc_audit["CT"]; _r213=(_e2["R_h1"]*_e2["R_h2"])/max(1e-30,_e2["R_h1"]+_e2["R_h2"])
+            _z0=50.0*(np.eye(3)+s_mat[0])@np.linalg.inv(np.eye(3)-s_mat[0]+1e-12*np.eye(3))
+            _rdd=float(np.real(_z0[0,0]+_z0[2,2]-_z0[0,2]-_z0[2,0]))
+            dc_audit["R_dd_0p05G"]=round(_rdd,4); dc_audit["R_2_to_13"]=round(_r213,4); dc_audit["ratio_Rdd_R213"]=round(_rdd/max(1e-9,_r213),3)
+        meta["dc_laplace_audit"]=dc_audit; print(f"[openEMS {lv}] DC_AUDIT={dc_audit}", flush=True)
         s3p = ld / f"kneel130_dco_ind_2n0_openems_{lv}.s3p"; write_s3p(fg, s_mat, s3p)
         meta.update({"status":"OK","s3p_path":str(s3p),"wall_time_s":round(time.monotonic()-t0,2)})
     except Exception as ex:
