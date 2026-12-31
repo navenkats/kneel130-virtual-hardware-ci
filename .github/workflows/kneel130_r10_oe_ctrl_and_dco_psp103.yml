@@ -1,0 +1,49 @@
+﻿name: "KNEEL-130 Run #10 — openEMS PEC Controls & PSP103 DCO (A-08 OPEN)"
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths: ["silicon/macros/kneel130_dco_ind_2n0/r10_diag/**", ".github/workflows/kneel130_r10_oe_ctrl_and_dco_psp103.yml"]
+permissions: { contents: read }
+jobs:
+  openems-pec-ctrl:
+    name: "1. openEMS PEC U-Loop Controls & IHP Ref Dump"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: { image: "hpretl/iic-osic-tools:2026.10", options: "--user root" }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Run 8 PEC U-loop controls
+        run: |
+          set -euo pipefail
+          for d in /foss/tools/bin /foss/tools/sak /foss/tools/openems/bin /opt/venv/bin /usr/local/bin; do if [ -d "$d" ]; then export PATH="$d:${PATH}"; fi; done
+          LD_NEW="${LD_LIBRARY_PATH:-}"; for ld in /foss/tools/lib /foss/tools/lib64 /foss/tools/*/lib /foss/tools/*/lib64; do if [ -d "$ld" ]; then LD_NEW="${ld}${LD_NEW:+:${LD_NEW}}"; fi; done
+          PY_NEW="${PYTHONPATH:-}"; for pp in /foss/tools/*/lib/python*/site-packages /foss/tools/*/lib/python*/dist-packages /foss/tools/*/local/lib/python*/dist-packages /foss/tools/*/local/lib/python*/site-packages; do if [ -d "$pp" ]; then PY_NEW="${pp}${PY_NEW:+:${PY_NEW}}"; fi; done
+          export LD_LIBRARY_PATH="${LD_NEW}" PYTHONPATH="${PY_NEW}" PDK_ROOT="${PDK_ROOT:-/foss/pdks}" PDK="ihp-sg13g2"
+          python3 silicon/macros/kneel130_dco_ind_2n0/r10_diag/openems_pec_ctrl.py
+          if [ -f r10_results/oe_ctrl_summary.md ]; then cat r10_results/oe_ctrl_summary.md >> "${GITHUB_STEP_SUMMARY}"; fi
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: kneel130-r10-openems-pec-ctrl, retention-days: 30, path: "r10_results/openems_ctrl/" }
+  dco-psp103:
+    name: "2. Real SG13G2 PSP103 + cap_cmim LC-DCO"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: { image: "hpretl/iic-osic-tools:2026.10", options: "--user root" }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Run PSP103 + cap_cmim LC-DCO pre-check
+        run: |
+          set -euo pipefail
+          for d in /foss/tools/bin /foss/tools/ngspice/bin /opt/venv/bin /usr/local/bin; do if [ -d "$d" ]; then export PATH="$d:${PATH}"; fi; done
+          LD_NEW="${LD_LIBRARY_PATH:-}"; for ld in /foss/tools/lib /foss/tools/lib64 /foss/tools/*/lib /foss/tools/*/lib64; do if [ -d "$ld" ]; then LD_NEW="${ld}${LD_NEW:+:${LD_NEW}}"; fi; done
+          export LD_LIBRARY_PATH="${LD_NEW}" PDK_ROOT="${PDK_ROOT:-/foss/pdks}" PDK="ihp-sg13g2"
+          python3 silicon/macros/kneel130_dco_ind_2n0/r10_diag/dco_psp103_sim.py
+          if [ -f r10_results/dco_psp103_summary.md ]; then cat r10_results/dco_psp103_summary.md >> "${GITHUB_STEP_SUMMARY}"; fi
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: kneel130-r10-dco-psp103, retention-days: 30, path: "r10_results/dco_psp103/" }
