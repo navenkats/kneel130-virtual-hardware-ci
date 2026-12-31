@@ -9,6 +9,7 @@ import numpy as np
 MESH_LEVELS: Dict[str, Dict[str, Any]] = {
     "L1_coarse": {"order":1,"refined_cellsize":5.0,"max_cellsize":35.0,"cells_per_wavelength":8,"margin":80.0,"air_around":60.0,"conductor_model_pref":["surface"],"min_avail_ram_gb":2.0},
     "L2_medium": {"order":2,"refined_cellsize":3.0,"max_cellsize":25.0,"cells_per_wavelength":10,"margin":100.0,"air_around":80.0,"conductor_model_pref":["solve_inside_skin","solve_inside","surface"],"min_avail_ram_gb":7.0},
+    "L2_tight":  {"order":2,"refined_cellsize":2.5,"max_cellsize":22.0,"cells_per_wavelength":12,"margin":120.0,"air_around":100.0,"conductor_model_pref":["solve_inside_skin","solve_inside","surface"],"min_avail_ram_gb":7.0,"adaptive_tol":0.01},
     "L3_fine":   {"order":2,"refined_cellsize":2.0,"max_cellsize":18.0,"cells_per_wavelength":12,"margin":120.0,"air_around":100.0,"conductor_model_pref":["solve_inside_skin","solve_inside"],"min_avail_ram_gb":24.0},
 }
 
@@ -113,6 +114,10 @@ def run_single_level(lv: str, pre: Dict[str,Any], od: Path, f0: float, f1: float
         cj = Path(bm["config_hint"]) if (bm.get("config_hint") and Path(bm["config_hint"]).exists()) else next(iter(sorted(ld.rglob("config.json"))), None)
         if not cj: raise FileNotFoundError(f"No config.json in {ld}")
         _cj = json.loads(cj.read_text(encoding="utf-8"))
+        if "adaptive_tol" in cfg and isinstance(_cj.get("Solver", {}).get("Driven"), dict):
+            _cj["Solver"]["Driven"]["AdaptiveTol"] = float(cfg["adaptive_tol"])
+            cj.write_text(json.dumps(_cj, indent=4) + "\n", encoding="utf-8")
+            meta["adaptive_tol_applied"] = float(cfg["adaptive_tol"])
         _ms = []
         for _m in _cj.get("Domains", {}).get("Materials", []):
             _c = _m.get("Conductivity", 0.0)

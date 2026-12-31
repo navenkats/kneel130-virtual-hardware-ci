@@ -2,7 +2,8 @@ name: "KNEEL-130 Track A — Macro #2 Full-Wave EM (A-08)"
 on:
   workflow_dispatch:
     inputs:
-      palace_levels:  { description: "Palace levels", required: false, type: string, default: "L1_coarse,L2_medium,L3_fine" }
+      palace_levels:  { description: "Palace levels (2a)", required: false, type: string, default: "L1_coarse,L2_medium" }
+      run_palace_l2t: { description: "Run Palace L2_tight (2.5 um)", required: false, type: boolean, default: true }
       run_openems_l2: { description: "Run slow openEMS L2_medium (1.0 um, up to 5h)", required: false, type: boolean, default: false }
       fstop_ghz:      { description: "Upper freq (GHz)", required: false, type: string, default: "35.0" }
   push:
@@ -34,7 +35,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with: { name: kneel130-a08-preflight-and-m3prep, retention-days: 30, path: "em_a08_results/preflight/\nem_a08_results/macro3_psp103_prep/" }
   palace-em:
-    name: "2. Primary EM — gds2palace 0.8.0 / Palace"
+    name: "2a. Primary EM - Palace L1_coarse + L2_medium"
     runs-on: ubuntu-latest
     needs: preflight-and-macro3-prep
     timeout-minutes: 90
@@ -46,7 +47,7 @@ jobs:
       - uses: actions/download-artifact@v7
         with: { name: kneel130-a08-preflight-and-m3prep, path: em_a08_results/ }
       - name: Run Palace FEM
-        env: { PAL_LEVELS: "${{ github.event.inputs.palace_levels || 'L1_coarse,L2_medium,L3_fine' }}", FSTOP_GHZ: "${{ github.event.inputs.fstop_ghz || '35.0' }}" }
+        env: { PAL_LEVELS: "${{ github.event.inputs.palace_levels || 'L1_coarse,L2_medium' }}", FSTOP_GHZ: "${{ github.event.inputs.fstop_ghz || '35.0' }}" }
         run: |
           set -euo pipefail
           for d in /foss/tools/bin /foss/tools/sak /foss/tools/palace/bin /opt/venv/bin /usr/local/bin; do if [ -d "$d" ]; then export PATH="$d:${PATH}"; fi; done
@@ -57,11 +58,12 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: kneel130-a08-palace-em, retention-days: 30, path: em_a08_results/palace/ }
-  openems-l1:
-    name: "3a. Cross-Check — openEMS L1_coarse (2.0 um)"
+  palace-l2tight:
+    name: "2b. Convergence - Palace L2_tight (2.5 um)"
     runs-on: ubuntu-latest
     needs: preflight-and-macro3-prep
-    timeout-minutes: 90
+    if: github.event_name == 'push' || github.event.inputs.run_palace_l2t != false
+    timeout-minutes: 95
     container: { image: "hpretl/iic-osic-tools:2026.10", options: "--user root" }
     defaults: { run: { shell: bash } }
     steps:
@@ -69,7 +71,31 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@v7
         with: { name: kneel130-a08-preflight-and-m3prep, path: em_a08_results/ }
-      - name: Run openEMS L1_coarse
+      - name: Run Palace FEM
+        env: { PAL_LEVELS: "${{ github.event.inputs.palace_levels || 'L1_coarse,L2_medium' }}", FSTOP_GHZ: "${{ github.event.inputs.fstop_ghz || '35.0' }}" }
+        run: |
+          set -euo pipefail
+          for d in /foss/tools/bin /foss/tools/sak /foss/tools/palace/bin /opt/venv/bin /usr/local/bin; do if [ -d "$d" ]; then export PATH="$d:${PATH}"; fi; done
+          LD_NEW="${LD_LIBRARY_PATH:-}"; for ld in /foss/tools/lib /foss/tools/lib64 /foss/tools/*/lib /foss/tools/*/lib64; do if [ -d "$ld" ]; then LD_NEW="${ld}${LD_NEW:+:${LD_NEW}}"; fi; done
+          PY_NEW="${PYTHONPATH:-}"; for pp in /foss/tools/*/lib/python*/site-packages /foss/tools/*/lib/python*/dist-packages /foss/tools/*/local/lib/python*/dist-packages /foss/tools/*/local/lib/python*/site-packages; do if [ -d "$pp" ]; then PY_NEW="${pp}${PY_NEW:+:${PY_NEW}}"; fi; done
+          export LD_LIBRARY_PATH="${LD_NEW}" PYTHONPATH="${PY_NEW}" PDK_ROOT="${PDK_ROOT:-/foss/pdks}" PDK="ihp-sg13g2" QT_QPA_PLATFORM=offscreen
+          python3 silicon/macros/kneel130_dco_ind_2n0/em/run_palace_em.py --levels L2_tight --fstop-ghz "${FSTOP_GHZ}" --np "$(nproc)" --timeout-sec 4800
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: kneel130-a08-palace-l2tight, retention-days: 30, path: em_a08_results/palace/ }
+  openems-l1:
+    name: "3a. Cross-Check - openEMS L1_tight (2.0 um, 1e-4)"
+    runs-on: ubuntu-latest
+    needs: preflight-and-macro3-prep
+    timeout-minutes: 95
+    container: { image: "hpretl/iic-osic-tools:2026.10", options: "--user root" }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v7
+        with: { name: kneel130-a08-preflight-and-m3prep, path: em_a08_results/ }
+      - name: Run openEMS L1_tight
         env: { FSTOP_GHZ: "${{ github.event.inputs.fstop_ghz || '35.0' }}" }
         run: |
           set -euo pipefail
@@ -77,10 +103,34 @@ jobs:
           LD_NEW="${LD_LIBRARY_PATH:-}"; for ld in /foss/tools/lib /foss/tools/lib64 /foss/tools/*/lib /foss/tools/*/lib64; do if [ -d "$ld" ]; then LD_NEW="${ld}${LD_NEW:+:${LD_NEW}}"; fi; done
           PY_NEW="${PYTHONPATH:-}"; for pp in /foss/tools/*/lib/python*/site-packages /foss/tools/*/lib/python*/dist-packages /foss/tools/*/local/lib/python*/dist-packages /foss/tools/*/local/lib/python*/site-packages; do if [ -d "$pp" ]; then PY_NEW="${pp}${PY_NEW:+:${PY_NEW}}"; fi; done
           export LD_LIBRARY_PATH="${LD_NEW}" PYTHONPATH="${PY_NEW}" PDK_ROOT="${PDK_ROOT:-/foss/pdks}" PDK="ihp-sg13g2"
-          python3 silicon/macros/kneel130_dco_ind_2n0/em/run_openems_em.py --levels L1_coarse --fstop-ghz "${FSTOP_GHZ}" --threads "$(nproc)"
+          python3 silicon/macros/kneel130_dco_ind_2n0/em/run_openems_em.py --levels L1_tight --fstop-ghz "${FSTOP_GHZ}" --threads "$(nproc)"
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: kneel130-a08-openems-l1, retention-days: 30, path: em_a08_results/openems/ }
+  openems-l1-sheet:
+    name: "3c. Cross-Check - openEMS L1_sheet (Sheet, 1e-4)"
+    runs-on: ubuntu-latest
+    needs: preflight-and-macro3-prep
+    timeout-minutes: 95
+    container: { image: "hpretl/iic-osic-tools:2026.10", options: "--user root" }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v7
+        with: { name: kneel130-a08-preflight-and-m3prep, path: em_a08_results/ }
+      - name: Run openEMS L1_sheet
+        env: { FSTOP_GHZ: "${{ github.event.inputs.fstop_ghz || '35.0' }}" }
+        run: |
+          set -euo pipefail
+          for d in /foss/tools/bin /foss/tools/sak /foss/tools/openems/bin /opt/venv/bin /usr/local/bin; do if [ -d "$d" ]; then export PATH="$d:${PATH}"; fi; done
+          LD_NEW="${LD_LIBRARY_PATH:-}"; for ld in /foss/tools/lib /foss/tools/lib64 /foss/tools/*/lib /foss/tools/*/lib64; do if [ -d "$ld" ]; then LD_NEW="${ld}${LD_NEW:+:${LD_NEW}}"; fi; done
+          PY_NEW="${PYTHONPATH:-}"; for pp in /foss/tools/*/lib/python*/site-packages /foss/tools/*/lib/python*/dist-packages /foss/tools/*/local/lib/python*/dist-packages /foss/tools/*/local/lib/python*/site-packages; do if [ -d "$pp" ]; then PY_NEW="${pp}${PY_NEW:+:${PY_NEW}}"; fi; done
+          export LD_LIBRARY_PATH="${LD_NEW}" PYTHONPATH="${PY_NEW}" PDK_ROOT="${PDK_ROOT:-/foss/pdks}" PDK="ihp-sg13g2"
+          python3 silicon/macros/kneel130_dco_ind_2n0/em/run_openems_em.py --levels L1_sheet --fstop-ghz "${FSTOP_GHZ}" --threads "$(nproc)"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: kneel130-a08-openems-l1-sheet, retention-days: 30, path: em_a08_results/openems/ }
   openems-l2:
     name: "3b. Cross-Check — openEMS L2_medium (1.0 um)"
     runs-on: ubuntu-latest
@@ -109,8 +159,9 @@ jobs:
   extract-snp2le-and-vco:
     name: "4. Extract L/Q/R/SRF, snp2le & VCO Re-Sim"
     runs-on: ubuntu-latest
-    needs: [ palace-em, openems-l1, openems-l2 ]
-    if: always() && (needs.palace-em.result == 'success' || needs.openems-l1.result == 'success' || needs.openems-l2.result == 'success')
+    needs: [ palace-em, palace-l2tight, openems-l1, openems-l1-sheet, openems-l2 ]
+    if: always() && (needs.palace-em.result == 'success' || needs.palace-l2tight.result == 'success' || needs.openems-l1.result == 'success' || needs.openems-l1-sheet.result == 'success' || needs.openems-l2.result == 'success')
+    timeout-minutes: 20
     container: { image: "hpretl/iic-osic-tools:2026.10", options: "--user root" }
     defaults: { run: { shell: bash } }
     steps:
@@ -120,7 +171,13 @@ jobs:
         with: { name: kneel130-a08-palace-em, path: em_a08_results/palace/ }
         continue-on-error: true
       - uses: actions/download-artifact@v7
+        with: { name: kneel130-a08-palace-l2tight, path: em_a08_results/palace/ }
+        continue-on-error: true
+      - uses: actions/download-artifact@v7
         with: { name: kneel130-a08-openems-l1, path: em_a08_results/openems/ }
+        continue-on-error: true
+      - uses: actions/download-artifact@v7
+        with: { name: kneel130-a08-openems-l1-sheet, path: em_a08_results/openems/ }
         continue-on-error: true
       - uses: actions/download-artifact@v7
         with: { name: kneel130-a08-openems-l2, path: em_a08_results/openems/ }

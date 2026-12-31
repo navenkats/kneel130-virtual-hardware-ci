@@ -39,7 +39,7 @@ def run_vco(b: Dict[str, Any], sp: Path, od: Path) -> Dict[str, Any]:
             ni = next((pm[k] for k in ("N", "P3", "3") if k in pm and pm[k] != cti and pm[k] != pi), next((i for i in non_ct if i != pi), non_ct[-1]))
             nd = ["0" if p.upper() in ("0", "GND", "SUB", "REF") else "vdd" for p in pts]
             nd[pi], nd[ni] = "vp", "vn"; pn = " ".join(nd)
-    fid = "EM_TANK_PSP103_ACTIVE" if (use_pdk and sn) else "EM_TANK_BEHAVIORAL_ACTIVE_PRECHECK"
+    fid = "EM_TANK_BEHAVIORAL_ACTIVE_PRECHECK"
     gm = max(b["gm_target_3x_mS"]*1e-3, 6e-3); cmv = 0.5*(C_VAR_MIN+C_VAR_MAX); res: List[Dict[str, Any]] = []
     fig, ax = plt.subplots(1,2,figsize=(12,4),dpi=140)
     for code in (0,5,10,15):
@@ -64,7 +64,7 @@ def run_vco(b: Dict[str, Any], sp: Path, od: Path) -> Dict[str, Any]:
     ax[1].set_title("4-bit Coarse Tuning"); ax[1].set_xlabel("Code"); ax[1].set_ylabel("GHz"); ax[1].grid(True,alpha=0.3)
     fig.suptitle(f"KNEEL-130 DCO Re-Sim ({fid}, A-08 OPEN)"); fig.tight_layout(); fig.savefig(od/"vco_startup_tuning.png"); plt.close(fig)
     fv = [r["f_osc_GHz"] for r in ok]
-    return {"status":"OK" if ok else "FAIL","fidelity":fid,"uses_em_snp2le_tank":bool(sn and pn),"x_ind_line":(f"X_IND {pn} {sn}" if (sn and pn) else None),"covers_BLE_2402_2480_MHz":bool(fv and min(fv)<=2.402 and max(fv)>=2.480),"codes":res}
+    return {"status":"OK" if ok else "FAIL","fidelity":fid,"uses_em_snp2le_tank":bool(sn and pn),"active_model":"behavioral_B_GM_tanh_non_MOS","x_ind_line":(f"X_IND {pn} {sn}" if (sn and pn) else None),"covers_BLE_2402_2480_MHz":bool(fv and min(fv)<=2.402 and max(fv)>=2.480),"codes":res}
 
 def main() -> int:
     ap = argparse.ArgumentParser(); ap.add_argument("--em-summary", default="em_a08_results/analysis/inductor_em_summary.json"); ap.add_argument("--spice-model", default="em_a08_results/analysis/snp2le/kneel130_dco_ind_2n0_em.spice"); ap.add_argument("--out", default="em_a08_results/vco_resim"); args = ap.parse_args()

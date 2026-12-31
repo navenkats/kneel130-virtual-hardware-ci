@@ -12,8 +12,10 @@ FALLBACK_STACK = {
     "tm1_z_bot_um":6.4303,"tm1_z_top_um":8.4303,"tm1_sigma_S_m":2.78e7,"tm2_z_bot_um":11.2303,"tm2_z_top_um":14.2303,"tm2_sigma_S_m":3.03e7,"tv2_sigma_S_m":3.143e6,
 }
 OPENEMS_LEVELS = {
-    "L1_coarse":{"refined_xy_um":2.0,"outer_xy_um":20.0,"air_xy_um":100.0,"air_z_top_um":120.0,"end_criteria":1e-3,"max_nr_ts":180000},
-    "L2_medium":{"refined_xy_um":1.0,"outer_xy_um":14.0,"air_xy_um":120.0,"air_z_top_um":140.0,"end_criteria":3e-4,"max_nr_ts":300000},
+    "L1_coarse":{"refined_xy_um":2.0,"outer_xy_um":20.0,"air_xy_um":100.0,"air_z_top_um":120.0,"end_criteria":1e-3,"max_nr_ts":180000,"metal_model":"volume"},
+    "L1_tight": {"refined_xy_um":2.0,"outer_xy_um":20.0,"air_xy_um":100.0,"air_z_top_um":120.0,"end_criteria":1e-4,"max_nr_ts":320000,"metal_model":"volume"},
+    "L1_sheet": {"refined_xy_um":2.0,"outer_xy_um":20.0,"air_xy_um":100.0,"air_z_top_um":120.0,"end_criteria":1e-4,"max_nr_ts":320000,"metal_model":"sheet"},
+    "L2_medium":{"refined_xy_um":1.0,"outer_xy_um":14.0,"air_xy_um":120.0,"air_z_top_um":140.0,"end_criteria":3e-4,"max_nr_ts":300000,"metal_model":"volume"},
 }
 
 def _safe_float(val: Any, vm: Dict[str, Any]) -> Optional[float]:
@@ -108,10 +110,16 @@ def run_level(lv: str, pre: Dict[str, Any], out_root: Path, fg: np.ndarray, nthr
             csx.AddMaterial("SiO2", epsilon=st["sio2_eps_r"], kappa=0.0).AddBox([x0a,y0a,0.0],[x1a,y1a,st["tm2_z_top_um"]], priority=1)
             csx.AddMaterial("CapDielEff", epsilon=st["cap_eps_eff"], kappa=0.0).AddBox([x0a,y0a,st["tm2_z_top_um"]],[x1a,y1a,zpt], priority=1)
             csx.AddMetal("SUBGND").AddBox([sg[0],sg[1],0.0],[sg[2],sg[3],0.0], priority=200)
-            mt2 = csx.AddMaterial("TopMetal2", kappa=st["tm2_sigma_S_m"])
-            for pts in polys.get((134,0),[]): mt2.AddLinPoly(pts.T, norm_dir="z", elevation=st["tm2_z_bot_um"], length=st["tm2_z_top_um"]-st["tm2_z_bot_um"], priority=200)
-            mt1 = csx.AddMaterial("TopMetal1", kappa=st["tm1_sigma_S_m"])
-            for pts in polys.get((126,0),[]): mt1.AddLinPoly(pts.T, norm_dir="z", elevation=st["tm1_z_bot_um"], length=st["tm1_z_top_um"]-st["tm1_z_bot_um"], priority=200)
+            if cfg.get("metal_model") == "sheet":
+                mt2 = csx.AddConductingSheet("TopMetal2_sh", conductivity=st["tm2_sigma_S_m"], thickness=(st["tm2_z_top_um"]-st["tm2_z_bot_um"])*1e-6)
+                for pts in polys.get((134,0),[]): mt2.AddPolygon(pts.T, norm_dir="z", elevation=st["tm2_z_bot_um"], priority=200)
+                mt1 = csx.AddConductingSheet("TopMetal1_sh", conductivity=st["tm1_sigma_S_m"], thickness=(st["tm1_z_top_um"]-st["tm1_z_bot_um"])*1e-6)
+                for pts in polys.get((126,0),[]): mt1.AddPolygon(pts.T, norm_dir="z", elevation=st["tm1_z_top_um"], priority=200)
+            else:
+                mt2 = csx.AddMaterial("TopMetal2", kappa=st["tm2_sigma_S_m"])
+                for pts in polys.get((134,0),[]): mt2.AddLinPoly(pts.T, norm_dir="z", elevation=st["tm2_z_bot_um"], length=st["tm2_z_top_um"]-st["tm2_z_bot_um"], priority=200)
+                mt1 = csx.AddMaterial("TopMetal1", kappa=st["tm1_sigma_S_m"])
+                for pts in polys.get((126,0),[]): mt1.AddLinPoly(pts.T, norm_dir="z", elevation=st["tm1_z_bot_um"], length=st["tm1_z_top_um"]-st["tm1_z_bot_um"], priority=200)
             for ci, cl in enumerate(clusters):
                 bx = cl["box_um"]; keff = st["tv2_sigma_S_m"] * cl["fill_factor"]
                 csx.AddMaterial(f"TopVia2_Array_{ci}", kappa=keff).AddBox([bx[0],bx[1],st["tm1_z_top_um"]],[bx[2],bx[3],st["tm2_z_bot_um"]], priority=210)
@@ -133,7 +141,23 @@ def run_level(lv: str, pre: Dict[str, Any], out_root: Path, fg: np.ndarray, nthr
                 meta["via_grid_hits"] = hits
                 meta["mesh_lines"] = {"nx":int(len(xm)),"ny":int(len(ym)),"nz":int(len(m.GetLines("z"))),"total_cells":int(len(xm)*len(ym)*len(m.GetLines("z")))}
                 print(f"[openEMS {lv}] {len(xm)}x{len(ym)}x{len(m.GetLines('z'))}={meta['mesh_lines']['total_cells']:,} | via_hits={hits}", flush=True)
-            fd.Run(str(sp), cleanup=False, numThreads=nthr, verbose=1); ui = None
+            fd.Run(str(sp), cleanup=False, numThreads=nthr, verbose=1)
+            if ei == 0:
+                _tr = {}
+                for _fn in ("port_ut_1","port_ut_2","port_ut_3","port_it_1"):
+                    _fp = sp / _fn
+                    if _fp.exists():
+                        _vs = []
+                        for _ln in _fp.read_text(encoding="utf-8", errors="replace").splitlines():
+                            _q = _ln.strip().split()
+                            if _ln.strip() and not _ln.strip().startswith("%") and len(_q) >= 2:
+                                try: _vs.append((float(_q[0]), abs(float(_q[1]))))
+                                except ValueError: pass
+                        if _vs:
+                            _pk = max(v for _, v in _vs); _tl = max(v for _, v in _vs[-max(5, len(_vs)//20):])
+                            _tr[_fn] = {"N": len(_vs), "T_ns": round(_vs[-1][0]*1e9, 4), "tail_over_pk": round(_tl/max(1e-30,_pk), 6)}
+                meta["port_tail_ratios"] = _tr; print(f"[openEMS {lv}] ex1 tails={_tr}", flush=True)
+            ui = None
             for pi, lp in enumerate(lps):
                 lp.CalcPort(str(sp), fhz, ref_impedance=50.0)
                 if pi == ei: ui = lp.uf_inc
