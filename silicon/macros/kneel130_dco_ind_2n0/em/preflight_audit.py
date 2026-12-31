@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 L_TM2_DRAW, L_TM2_PIN, L_TM2_TEXT = (134, 0), (134, 2), (134, 25)
 L_TV2_DRAW, L_TM1_DRAW, L_IND_DRAW = (133, 0), (126, 0), (27, 0)
-L_PORT_P, L_PORT_CT, L_PORT_N, L_SUBGND = (201, 0), (202, 0), (203, 0), (250, 0)
+L_PORT_P, L_PORT_CT, L_PORT_N, L_SUBGND = (201, 0), (202, 0), (203, 0), (210, 0)
 SNAP_UM, SNAP_NM, EXPORT_LAYERS = 0.05, 50, ((134, 0), (126, 0), (133, 0))
 EXCLUDED_XML_PARTS = ("libs.ref", "qucs-s", "stdcell", "/sym/", "\\sym\\")
 
@@ -166,7 +166,7 @@ def _audit_klayout_db(gi: Path, go: Path, dj: Path, db: Any, bn: str) -> Dict[st
     top.shapes(ly.layer(L_SUBGND[0],L_SUBGND[1])).insert(db.Box(int(round(sg[0]/dbu)),int(round(sg[1]/dbu)),int(round(sg[2]/dbu)),int(round(sg[3]/dbu))))
     go.parent.mkdir(parents=True,exist_ok=True); ly.write(str(go)); bbu=[round(bb.left*dbu,4),round(bb.bottom*dbu,4),round(bb.right*dbu,4),round(bb.top*dbu,4)]
     dj.write_text(json.dumps({"bbox_um":bbu,"polygons_by_layer":exp}),encoding="utf-8"); pl={p["label"] for p in pins}
-    return {"backend":bn,"input_gds":str(gi),"sha256":hashlib.sha256(gi.read_bytes()).hexdigest(),"size_bytes":gi.stat().st_size,"top_cell":top.name,"bbox_um":bbu,"layer_counts":dict(sorted(lcnt.items())),"topvia2_count":vias,"offgrid_vertices_50nm":off,"pins_detected":pins,"pin_boxes_um":pboxes,"em_ports_gds":str(go),"geom_dump_json":str(dj),"checks":{"has_P_CT_N_labels":{"P","CT","N"}.issubset(pl),"pin_box_count_eq_3":len(pboxes)==3,"topvia2_count_eq_32":vias==32,"grid_50nm_clean":off==0,"ind_recog_present":"27/0" in lcnt,"tm2_nofill_present":"134/23" in lcnt},"port_definition":{"reference_mode":"3-port vertical via ports from local SUBGND (250/0) to TopMetal2 (134/0)","spiral_ground_clearance_um":round(-133.0-sg[3],2),"subgnd_bar_um":sg,"ports":pd}}
+    return {"backend":bn,"input_gds":str(gi),"sha256":hashlib.sha256(gi.read_bytes()).hexdigest(),"size_bytes":gi.stat().st_size,"top_cell":top.name,"bbox_um":bbu,"layer_counts":dict(sorted(lcnt.items())),"topvia2_count":vias,"offgrid_vertices_50nm":off,"pins_detected":pins,"pin_boxes_um":pboxes,"em_ports_gds":str(go),"geom_dump_json":str(dj),"checks":{"has_P_CT_N_labels":{"P","CT","N"}.issubset(pl),"pin_box_count_eq_3":len(pboxes)==3,"topvia2_count_eq_32":vias==32,"grid_50nm_clean":off==0,"ind_recog_present":"27/0" in lcnt,"tm2_nofill_present":"134/23" in lcnt},"port_definition":{"reference_mode":"3-port vertical via ports from local SUBGND (210/0) to TopMetal2 (134/0)","spiral_ground_clearance_um":round(-133.0-sg[3],2),"subgnd_bar_um":sg,"ports":pd}}
 
 def audit_and_annotate_gds(gi: Path, go: Path, dj: Path) -> Dict[str, Any]:
     if not gi.exists(): raise FileNotFoundError(f"GDSII not found: {gi}")

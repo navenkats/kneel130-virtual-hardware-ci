@@ -113,40 +113,69 @@ def run_snp2le_fit(s3p: Path, fg: np.ndarray, s3: np.ndarray, z0: float, od: Pat
         except Exception as ex: logs.append(f"=== {tag} EXC ===\n{ex}")
     (od/"snp2le_fit.log").write_text("\n\n".join(logs), encoding="utf-8"); return meta
 
+def _resolve_ct_pins(sp_text: str, pts: List[str]) -> Tuple[int, int, Optional[int]]:
+    pm = {p.upper(): i for i, p in enumerate(pts)}
+    cti: Optional[int] = None
+    cm = re.search(r"center\s+tap\s+([A-Za-z0-9_]+)", sp_text, re.I)
+    if cm and cm.group(1).upper() in pm:
+        cti = pm[cm.group(1).upper()]
+    elif "CT" in pm:
+        cti = pm["CT"]
+    elif len(pts) == 3:
+        cti = 1
+    non_ct = [i for i, p in enumerate(pts) if i != cti and p.upper() not in ("0", "GND", "SUB", "REF")]
+    pi = next((pm[k] for k in ("P", "P1", "1") if k in pm and pm[k] != cti), non_ct[0])
+    ni = next((pm[k] for k in ("N", "P3", "3") if k in pm and pm[k] != cti and pm[k] != pi), next((i for i in non_ct if i != pi), non_ct[-1]))
+    return pi, ni, cti
+
 def validate_spice_in_ngspice(sp: Path, fg: np.ndarray, zem: np.ndarray, od: Path) -> Dict[str, Any]:
     if not shutil.which("ngspice") or not sp.exists(): return {"status":"SKIPPED_NO_NGSPICE"}
-    m = re.search(r"^\s*\.subckt\s+(\S+)\s+([^\r\n]+)", sp.read_text(encoding="utf-8", errors="replace"), re.I|re.M)
+    stxt = sp.read_text(encoding="utf-8", errors="replace")
+    m = re.search(r"^\s*\.subckt\s+(\S+)\s+([^\r\n]+)", stxt, re.I|re.M)
     if not m: return {"status":"FAILED_NO_SUBCKT_HEADER"}
-    sn, pts = m.group(1), m.group(2).split(); np_ = len(pts)
-    if np_ >= 4:
-        pm = {p.upper():i for i,p in enumerate(pts)}; pi = pm.get("P",pm.get("1",0)); ni = pm.get("N",pm.get("3",2 if "CT" in pm else 1))
-        nd = ["0" if (p.upper() in ("0","GND","SUB","REF")) else f"n_aux_{i}" for i,p in enumerate(pts)]; nd[pi], nd[ni] = "n_p", "n_n"
-    elif np_ == 3: nd = ["n_p","n_n","0"]
-    else: nd = ["n_p","n_n"]
+    sn, pts = m.group(1), m.group(2).split()
+    pi, ni, cti = _resolve_ct_pins(stxt, pts)
+    nd = ["0" if p.upper() in ("0","GND","SUB","REF") else f"n_aux_{i}" for i, p in enumerate(pts)]
+    nd[pi], nd[ni] = "n_p", "n_n"
+    ct_fix = ""
+    if cti is not None:
+        nd[cti] = "n_ct"
+        ct_fix = "R_CT_FLOAT n_ct 0 1G\n"
+    pin_map = {pts[i]: nd[i] for i in range(len(pts))}
     cir = od/"validate_snp2le.cir"; wf = od/"validate_zdiff.txt"
-    cir.write_text(f'* Validate {sn}\n.include "{sp}"\nX_IND {" ".join(nd)} {sn}\nI_EXC 0 n_p AC 1.0\nV_RET n_n 0 0\n.ac lin {len(fg)} {max(1e6,fg[0]*1e9):.3e} {fg[-1]*1e9:.3e}\n.control\nrun\nset wr_vecnames\nset wr_singlescale\nwrdata {wf} real(v(n_p)) imag(v(n_p))\nquit\n.endc\n.end\n', encoding="utf-8")
+    cir.write_text(f'* Validate {sn}\n.include "{sp}"\nX_IND {" ".join(nd)} {sn}\n{ct_fix}I_EXC 0 n_p DC 0 AC 1.0\nV_RET n_n 0 0\n.ac lin {len(fg)} {max(1e6,fg[0]*1e9):.3e} {fg[-1]*1e9:.3e}\n.control\nrun\nset wr_vecnames\nset wr_singlescale\nwrdata {wf} real(v(n_p)) imag(v(n_p))\nquit\n.endc\n.end\n', encoding="utf-8")
     p = subprocess.run(["ngspice","-b",str(cir)], capture_output=True, text=True, timeout=120, check=False)
     (od/"validate_ngspice.log").write_text(p.stdout+"\n"+p.stderr, encoding="utf-8")
-    if p.returncode!=0 or not wf.exists(): return {"status":f"FAILED_NGSPICE_RC_{p.returncode}","subckt":sn}
+    if p.returncode!=0 or not wf.exists(): return {"status":f"FAILED_NGSPICE_RC_{p.returncode}","subckt":sn,"pin_map":pin_map}
     arr = np.array([[float(x) for x in ln.split()[:3]] for ln in wf.read_text().splitlines()[1:] if len(ln.split())>=3], dtype=float)
     fsg, zsp = arr[:,0]/1e9, arr[:,1]+1j*arr[:,2]; wsp = 2*np.pi*fsg*1e9
     lsp, rsp = (np.imag(zsp)/wsp)*1e9, np.real(zsp); qsp = np.where(np.abs(rsp)>1e-9, np.imag(zsp)/rsp, 0.0)
     lem, rem = (np.imag(zem)/(2*np.pi*fg*1e9))*1e9, np.real(zem); qem = np.where(np.abs(rem)>1e-9, np.imag(zem)/rem, 0.0)
     zsi = np.interp(fg,fsg,np.real(zsp))+1j*np.interp(fg,fsg,np.imag(zsp))
-    rmse = float(np.sqrt(np.mean(np.abs(zsi-zem)**2))/max(1e-9,float(np.sqrt(np.mean(np.abs(zem)**2)))))*100.0
-    dle = (float(np.interp(2.44,fsg,lsp))-float(np.interp(2.44,fg,lem)))/max(1e-9,float(np.interp(2.44,fg,lem)))*100.0
+    rmse_all = float(np.sqrt(np.mean(np.abs(zsi-zem)**2))/max(1e-9,float(np.sqrt(np.mean(np.abs(zem)**2)))))*100.0
+    xs_em = np.imag(zem)
+    srf_idx = next((k for k in range(len(fg)-1) if xs_em[k]>0 and xs_em[k+1]<=0), None)
+    f_fit_hi = min(20.0, 0.9*float(fg[srf_idx])) if srf_idx is not None else min(15.0, float(fg[-1]))
+    mk = (fg <= f_fit_hi)
+    rmse_fit = float(np.sqrt(np.mean(np.abs(zsi[mk]-zem[mk])**2))/max(1e-9,float(np.sqrt(np.mean(np.abs(zem[mk])**2)))))*100.0 if np.any(mk) else rmse_all
+    l_em_244, r_em_244, q_em_244 = float(np.interp(2.44,fg,lem)), float(np.interp(2.44,fg,rem)), float(np.interp(2.44,fg,qem))
+    l_sp_244, r_sp_244, q_sp_244 = float(np.interp(2.44,fsg,lsp)), float(np.interp(2.44,fsg,rsp)), float(np.interp(2.44,fsg,qsp))
+    dle = (l_sp_244 - l_em_244)/max(1e-9,abs(l_em_244))*100.0
+    dre = (r_sp_244 - r_em_244)/max(1e-9,abs(r_em_244))*100.0
     fig, ax = plt.subplots(1,3,figsize=(13.5,4.0),dpi=140)
     for a, ye, ys, t in ((ax[0],lem,lsp,"L_diff (nH)"),(ax[1],qem,qsp,"Q_diff"),(ax[2],rem,rsp,"R_s (Ohm)")):
         a.plot(fg,ye,label="EM raw",lw=2); a.plot(fsg,ys,"--",label="snp2le SPICE",lw=1.5); a.set_title(t); a.set_xlabel("GHz"); a.grid(True,alpha=0.3); a.legend()
-    fig.suptitle(f"snp2le Validation ({sn}) RMSE={rmse:.2f}% dL@2.44G={dle:+.2f}%"); fig.tight_layout(); fig.savefig(od/"em_snp2le_validation.png"); plt.close(fig)
-    return {"status":"OK","subckt":sn,"ports":pts,"rel_z_rmse_pct":round(rmse,3),"dL_2p44GHz_pct":round(dle,3),"model_L_2p44GHz_nH":round(float(np.interp(2.44,fsg,lsp)),4),"model_Q_2p44GHz":round(float(np.interp(2.44,fsg,qsp)),3)}
+    fig.suptitle(f"snp2le Validation ({sn}) RMSE_fit={rmse_fit:.2f}% (<={f_fit_hi:.1f}G) dL@2.44G={dle:+.2f}%"); fig.tight_layout(); fig.savefig(od/"em_snp2le_validation.png"); plt.close(fig)
+    return {"status":"OK","subckt":sn,"ports":pts,"pin_map":pin_map,"rel_z_rmse_pct":round(rmse_all,3),"rel_z_rmse_fit_band_pct":round(rmse_fit,3),"fit_band_hi_GHz":round(f_fit_hi,2),"dL_2p44GHz_pct":round(dle,3),"dR_2p44GHz_pct":round(dre,3),"model_L_2p44GHz_nH":round(l_sp_244,4),"model_R_2p44GHz_ohm":round(r_sp_244,4),"model_Q_2p44GHz":round(q_sp_244,3)}
+
 
 def main() -> int:
     ap = argparse.ArgumentParser(); ap.add_argument("--palace-dir", default="em_a08_results/palace"); ap.add_argument("--openems-dir", default="em_a08_results/openems"); ap.add_argument("--out", default="em_a08_results/analysis"); args = ap.parse_args()
     od = Path(args.out).resolve(); od.mkdir(parents=True, exist_ok=True); runs = []
     for sol, rt in (("palace",Path(args.palace_dir)),("openems",Path(args.openems_dir))):
         if not rt.exists(): continue
-        for s3p in sorted(rt.rglob("*.s3p")):
+        s3p_list = sorted(rt.glob("*/kneel130_dco_ind_2n0_*.s3p")) or sorted(rt.glob("*/*.s3p"))
+        for s3p in s3p_list:
             fg, s3, z0 = read_s3p(s3p); mt = extract_metrics(fg, s3, z0); pv = check_physics_validity(mt)
             runs.append({"solver":sol,"level":s3p.parent.name,"s3p":str(s3p),"f_ghz":fg,"s3":s3,"z0":z0,"metrics":mt,"physics_gate":pv})
     if not runs: print("ERROR: No .s3p files found.", file=sys.stderr); return 1
@@ -182,7 +211,7 @@ def main() -> int:
         m=r["metrics"]; cf=m["ct_floating"]; bp=cf["ble_points"]["2.440GHz"]; ok=r["physics_gate"]["valid"]
         md.append(f"| `{r['solver']}:{r['level']}` | {m['f_min_GHz']:.2f}-{m['f_max_GHz']:.2f} | {bp['L_nH']:.3f} nH | {bp['R_s_ohm']:.3f} ohm | {bp['Q']:.2f} | {cf['peak_Q']:.2f}@{cf['peak_Q_GHz']:.1f} | {cf['srf_GHz']} | {m['pn_symmetry_max_dS11']:.4f} | {'VALID' if ok else 'REJECTED'} |")
     if sd: md.append(f"\n- **Palace vs openEMS (2.44 GHz):** dL={sd['dL_2p44GHz_pct']:+.2f}%, dQ={sd['dQ_2p44GHz_pct']:+.2f}%, dSRF={sd['dSRF_GHz']} GHz")
-    md.append(f"- **`snp2le`:** `{fm['status']}` (`{fm.get('model_type')}`) | `ngspice` check: `{vm.get('status')}` (RMSE `{vm.get('rel_z_rmse_pct')}%`)")
+    md.append(f"- **`snp2le`:** `{fm['status']}` (`{fm.get('model_type')}`) | `ngspice` check: `{vm.get('status')}` (RMSE_fit `{vm.get('rel_z_rmse_fit_band_pct')}%` <=`{vm.get('fit_band_hi_GHz')}G`, full `{vm.get('rel_z_rmse_pct')}%`, pins=`{vm.get('pin_map')}`)")
     mt = "\n".join(md)+"\n"; (od/"em_summary.md").write_text(mt, encoding="utf-8"); print(mt)
     return 0 if pri else 1
 

@@ -28,11 +28,17 @@ def run_vco(b: Dict[str, Any], sp: Path, od: Path) -> Dict[str, Any]:
     use_pdk = (pm_dir/"cornerMOSlv.lib").exists() and (pm_dir/"cornerCAP.lib").exists()
     sn, pn = None, None
     if sp.exists():
-        m = re.search(r"^\s*\.subckt\s+(\S+)\s+([^\r\n]+)", sp.read_text(encoding="utf-8", errors="replace"), re.I|re.M)
+        stxt = sp.read_text(encoding="utf-8", errors="replace")
+        m = re.search(r"^\s*\.subckt\s+(\S+)\s+([^\r\n]+)", stxt, re.I|re.M)
         if m:
-            sn = m.group(1); pts = m.group(2).split(); pm = {p.upper():i for i,p in enumerate(pts)}
-            pi = pm.get("P",pm.get("1",0)); ni = pm.get("N",pm.get("3",2 if "CT" in pm else 1))
-            nd = ["0" if p.upper() in ("0","GND","SUB","REF") else "vdd" for p in pts]; nd[pi], nd[ni] = "vp", "vn"; pn = " ".join(nd)
+            sn = m.group(1); pts = m.group(2).split(); pm = {p.upper(): i for i, p in enumerate(pts)}
+            cm = re.search(r"center\s+tap\s+([A-Za-z0-9_]+)", stxt, re.I)
+            cti = pm[cm.group(1).upper()] if (cm and cm.group(1).upper() in pm) else (pm["CT"] if "CT" in pm else (1 if len(pts) == 3 else None))
+            non_ct = [i for i, p in enumerate(pts) if i != cti and p.upper() not in ("0", "GND", "SUB", "REF")]
+            pi = next((pm[k] for k in ("P", "P1", "1") if k in pm and pm[k] != cti), non_ct[0])
+            ni = next((pm[k] for k in ("N", "P3", "3") if k in pm and pm[k] != cti and pm[k] != pi), next((i for i in non_ct if i != pi), non_ct[-1]))
+            nd = ["0" if p.upper() in ("0", "GND", "SUB", "REF") else "vdd" for p in pts]
+            nd[pi], nd[ni] = "vp", "vn"; pn = " ".join(nd)
     fid = "EM_TANK_PSP103_ACTIVE" if (use_pdk and sn) else "EM_TANK_BEHAVIORAL_ACTIVE_PRECHECK"
     gm = max(b["gm_target_3x_mS"]*1e-3, 6e-3); cmv = 0.5*(C_VAR_MIN+C_VAR_MAX); res: List[Dict[str, Any]] = []
     fig, ax = plt.subplots(1,2,figsize=(12,4),dpi=140)
@@ -58,7 +64,7 @@ def run_vco(b: Dict[str, Any], sp: Path, od: Path) -> Dict[str, Any]:
     ax[1].set_title("4-bit Coarse Tuning"); ax[1].set_xlabel("Code"); ax[1].set_ylabel("GHz"); ax[1].grid(True,alpha=0.3)
     fig.suptitle(f"KNEEL-130 DCO Re-Sim ({fid}, A-08 OPEN)"); fig.tight_layout(); fig.savefig(od/"vco_startup_tuning.png"); plt.close(fig)
     fv = [r["f_osc_GHz"] for r in ok]
-    return {"status":"OK" if ok else "FAIL","fidelity":fid,"uses_em_snp2le_tank":bool(sn and pn),"covers_BLE_2402_2480_MHz":bool(fv and min(fv)<=2.402 and max(fv)>=2.480),"codes":res}
+    return {"status":"OK" if ok else "FAIL","fidelity":fid,"uses_em_snp2le_tank":bool(sn and pn),"x_ind_line":(f"X_IND {pn} {sn}" if (sn and pn) else None),"covers_BLE_2402_2480_MHz":bool(fv and min(fv)<=2.402 and max(fv)>=2.480),"codes":res}
 
 def main() -> int:
     ap = argparse.ArgumentParser(); ap.add_argument("--em-summary", default="em_a08_results/analysis/inductor_em_summary.json"); ap.add_argument("--spice-model", default="em_a08_results/analysis/snp2le/kneel130_dco_ind_2n0_em.spice"); ap.add_argument("--out", default="em_a08_results/vco_resim"); args = ap.parse_args()

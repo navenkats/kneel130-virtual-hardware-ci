@@ -86,7 +86,7 @@ def build_gds2palace_model(gp: Path, xp: Path, wd: Path, cfg: Dict[str,Any], f0:
         kw = {k:v for k,v in {"portnumber":pnum,"voltage":1.0,"port_Z0":50.0,"source_layernum":sl,"from_layername":ref_l,"to_layername":top_l,"direction":"z"}.items() if k in pp}
         ports.add_port(ss.simulation_port(**kw))
     ln = list(mets.getlayernumbers()) if hasattr(mets,"getlayernumbers") else []
-    for pl in list(getattr(ports,"portlayers",[201,202,203])):
+    for pl in list(getattr(ports,"portlayers",[201,202,203])) + [210]:
         if pl not in ln: ln.append(pl)
     rp = inspect.signature(gr.read_gds).parameters
     rkw = {k:v for k,v in (("layernumbers",ln),("purposelist",[0]),("metals_list",mets),("preprocess",True),("merge_polygon_size",0.0),("cellname","kneel130_dco_ind_2n0")) if k in rp}
@@ -96,7 +96,7 @@ def build_gds2palace_model(gp: Path, xp: Path, wd: Path, cfg: Dict[str,Any], f0:
     cp = ss.create_palace; cpar = list(inspect.signature(cp).parameters.keys())
     ret = cp(settings) if len(cpar)==1 else cp(exc, settings)
     ch = str(ret[0]) if (isinstance(ret,tuple) and ret) else (str(ret) if isinstance(ret,(str,Path)) else None)
-    return {"api_signatures":sigs,"stackup_xml_used":str(xc),"metal_names_in_xml":mnames,"port_ref_layer":ref_l,"port_top_layer":top_l,"create_palace_return":str(ret),"config_hint":ch}
+    return {"api_signatures":sigs,"stackup_xml_used":str(xc),"metal_names_in_xml":mnames,"port_ref_layer":ref_l,"port_top_layer":top_l,"gds_layers_read":list(ln),"create_palace_return":str(ret),"config_hint":ch}
 
 def run_single_level(lv: str, pre: Dict[str,Any], od: Path, f0: float, f1: float, df: float, npr: int, tsec: int) -> Dict[str,Any]:
     cfg = MESH_LEVELS[lv]; ld = od/lv; ld.mkdir(parents=True, exist_ok=True); av = get_avail_ram_gb()
@@ -112,6 +112,15 @@ def run_single_level(lv: str, pre: Dict[str,Any], od: Path, f0: float, f1: float
         bm = build_gds2palace_model(Path(pre["geometry_audit"]["em_ports_gds"]), Path(xp), ld, cfg, f0, f1, df); meta["build_meta"] = bm
         cj = Path(bm["config_hint"]) if (bm.get("config_hint") and Path(bm["config_hint"]).exists()) else next(iter(sorted(ld.rglob("config.json"))), None)
         if not cj: raise FileNotFoundError(f"No config.json in {ld}")
+        _cj = json.loads(cj.read_text(encoding="utf-8"))
+        _ms = []
+        for _m in _cj.get("Domains", {}).get("Materials", []):
+            _c = _m.get("Conductivity", 0.0)
+            _mx = max(float(x) for x in _c) if isinstance(_c, list) else float(_c)
+            _ms.append({"attrs": _m.get("Attributes"), "eps": _m.get("Permittivity"), "max_sigma": _mx})
+        _ll = any(x["max_sigma"] >= 1e8 for x in _ms) or any(float(b.get("Conductivity", 0.0)) >= 1e8 for b in _cj.get("Boundaries", {}).get("Conductivity", []))
+        meta["subgnd_lowloss_present"] = _ll; meta["config_materials_summary"] = _ms
+        print(f"[Palace {lv}] SUBGND/LOWLOSS(>=1e8)={_ll} | mats={_ms}", flush=True)
         run_env = dict(os.environ, OMPI_ALLOW_RUN_AS_ROOT="1", OMPI_ALLOW_RUN_AS_ROOT_CONFIRM="1", OMP_NUM_THREADS="1")
         pl = [d for d in ("/foss/tools/palace/lib", "/foss/tools/palace/lib64") if Path(d).is_dir()]
         if pl: run_env["LD_LIBRARY_PATH"] = ":".join(pl + ([run_env["LD_LIBRARY_PATH"]] if run_env.get("LD_LIBRARY_PATH") else []))
