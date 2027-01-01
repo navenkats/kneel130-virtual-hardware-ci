@@ -1,0 +1,2102 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SENTINEL-IK // KNEEL-130 &amp; MedGemma 2 Clinical Simulation</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: #020617;
+            color: #e2e8f0;
+            overflow-x: hidden;
+        }
+        .font-mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace; }
+        .panel-glass {
+            background: linear-gradient(180deg, rgba(15, 23, 42, 0.92), rgba(2, 6, 23, 0.96));
+            border: 1px solid rgba(51, 65, 85, 0.72);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        input[type="range"] {
+            height: 5px;
+            border-radius: 999px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-slate-950 text-slate-100 antialiased selection:bg-cyan-500/30">
+
+    <!-- TOP NAVIGATION & COMMAND HEADER -->
+    <header class="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/95 backdrop-blur-md px-3 py-2">
+        <div class="max-w-[1680px] mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-cyan-500/30 to-indigo-600/30 border border-cyan-400/50 flex items-center justify-center shrink-0">
+                    <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse"></span>
+                </div>
+                <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <h1 class="text-xs sm:text-sm font-extrabold tracking-tight text-white">
+                            SENTINEL-IK <span class="text-cyan-400">// KNEEL-130 ASIC</span>
+                        </h1>
+                        <span id="crawlStatusBadge" class="px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-widest rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">ACTIVE CRAWL</span>
+                        <span class="px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-widest rounded bg-sky-500/20 text-sky-200 border border-sky-400/40">IHP SG13G2 // ADPLL BLE</span>
+                        <span id="mcpHeaderBadge" class="px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-widest rounded bg-cyan-500/20 text-cyan-200 border border-cyan-400/40">MEDGEMMA 2 E4B // LITERT-LM</span>
+                    </div>
+                    <p class="text-[10px] text-slate-400 truncate">5-Organ CKM Mesh &bull; MedGemma 2 &bull; Contact-Q &bull; EchoMesh Sonar &bull; KNEEL ASIC &bull; SiLabs Renode VH</p>
+                </div>
+            </div>
+
+            <!-- PLAYBACK & PATROL CONTROLS -->
+            <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btnPlayPause" class="px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold uppercase bg-amber-400 text-slate-950 hover:bg-amber-300 cursor-pointer">PAUSE</button>
+                <button id="btnAutoCrawl" class="px-2.5 py-1 rounded-lg text-[10px] font-mono font-semibold bg-cyan-500/20 text-cyan-200 border border-cyan-400/50 hover:bg-cyan-500/30 cursor-pointer">Auto-Crawl</button>
+                <button id="btnStepNode" class="px-2.5 py-1 rounded-lg text-[10px] font-mono font-semibold bg-slate-900 text-slate-200 border border-slate-700 hover:border-cyan-400/60 cursor-pointer">Step &raquo;</button>
+                <button id="btnSpeed" class="px-2 py-1 rounded-lg text-[10px] font-mono font-bold bg-slate-900 text-cyan-300 border border-slate-700 cursor-pointer">1x</button>
+            </div>
+        </div>
+
+        <!-- CLINICAL SCENARIO BAR -->
+        <div class="max-w-[1680px] mx-auto mt-2 flex flex-wrap items-center gap-1.5">
+            <span class="text-[9.5px] font-mono uppercase text-slate-400 mr-1">Clinical Scenario:</span>
+            <button data-scen="adhf" class="scen-btn px-2.5 py-1 rounded-lg text-[10px] font-mono font-semibold border cursor-pointer">Acute Heart Failure (ADHF)</button>
+            <button data-scen="sepsis" class="scen-btn px-2.5 py-1 rounded-lg text-[10px] font-mono font-semibold border cursor-pointer">Early Sepsis / Microvascular</button>
+            <button data-scen="ckm_renal" class="scen-btn px-2.5 py-1 rounded-lg text-[10px] font-mono font-semibold border cursor-pointer">Silent CKM Renal Decline</button>
+            <button data-scen="baseline" class="scen-btn px-2.5 py-1 rounded-lg text-[10px] font-mono font-semibold border cursor-pointer">Normovolemic Baseline</button>
+        </div>
+    </header>
+
+    <!-- MAIN 3-COLUMN RESPONSIVE WORKSPACE -->
+    <main class="max-w-[1680px] mx-auto p-2.5 sm:p-3 grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+
+        <!-- COLUMN 1: 5-ORGAN CKM HUMAN BODY MESH + ECHOMESH SONAR + CONTACT-Q RING -->
+        <section class="lg:col-span-4 panel-glass rounded-2xl p-2.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-[11px] font-mono font-bold uppercase tracking-wider text-cyan-300">5-Organ CKM Human Body Mesh</h2>
+                    <p class="text-[10px] text-slate-400">Tap any organ node &bull; Wrist watch radiates BLE &amp; Sonar</p>
+                </div>
+                <button id="btnToggleSonar" class="px-2 py-1 rounded-lg text-[9.5px] font-mono font-bold border bg-teal-500/20 text-teal-200 border-teal-400/50 cursor-pointer">SONAR: ON</button>
+            </div>
+
+            <!-- RESPONSIVE CANVAS CONTAINER -->
+            <div class="relative w-full h-[380px] sm:h-[430px] rounded-xl overflow-hidden bg-slate-950 border border-slate-800">
+                <canvas id="sentinelCanvas"></canvas>
+            </div>
+
+            <!-- IK CRAWLER KINEMATICS CONTROLS -->
+            <div class="grid grid-cols-2 gap-2.5 pt-1 text-[10px] font-mono">
+                <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800">
+                    <div class="flex justify-between mb-1"><span class="text-slate-400">IK LEGS:</span><strong id="ikLegsVal" class="text-cyan-300">10</strong></div>
+                    <input id="ikLegsSlider" type="range" min="6" max="16" step="2" value="10" class="w-full accent-cyan-400">
+                </div>
+                <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800">
+                    <div class="flex justify-between mb-1"><span class="text-slate-400">TENDRILS:</span><strong id="tendrilsVal" class="text-emerald-300">5</strong></div>
+                    <input id="tendrilsSlider" type="range" min="2" max="10" step="1" value="5" class="w-full accent-emerald-400">
+                </div>
+            </div>
+
+            <!-- PATROL BREADCRUMBS -->
+            <div class="flex flex-wrap items-center gap-1 pt-0.5">
+                <span class="text-[9px] font-mono uppercase text-slate-500 mr-1">PATROL:</span>
+                <div id="patrolBreadcrumbs" class="flex flex-wrap gap-1"></div>
+            </div>
+        </section>
+
+        <!-- COLUMN 2: SPAD OPTICAL WAVEFORM & ORGAN TELEMETRY INSPECTOR -->
+        <section class="lg:col-span-4 panel-glass rounded-2xl p-2.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-[11px] font-mono font-bold uppercase tracking-wider text-sky-300">SPAD Optical &amp; CKM Telemetry</h2>
+                    <p id="activeOrganSubtitle" class="text-[10px] text-slate-400">Inspecting Heart &bull; Zero-PHI Synthetic Stream</p>
+                </div>
+                <span id="organZBadge" class="px-2 py-0.5 rounded-lg text-[9.5px] font-mono font-bold bg-rose-500/20 text-rose-300 border border-rose-400/40">Z +4.1</span>
+            </div>
+
+            <!-- LIVE 60HZ WAVEFORM -->
+            <div class="w-full h-[108px] rounded-xl overflow-hidden bg-slate-950 border border-slate-800">
+                <canvas id="waveCanvas"></canvas>
+            </div>
+
+            <!-- 4 BIOMARKER CARDS -->
+            <div id="organMetricsGrid" class="grid grid-cols-2 gap-2"></div>
+
+            <!-- MECHANOBIOLOGY & PROVENANCE NOTE -->
+            <div id="mechanoNote" class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 text-[10.5px] text-slate-300 leading-relaxed"></div>
+
+            <!-- 5-ORGAN SURVEILLANCE MATRIX -->
+            <div class="space-y-1.5">
+                <div class="text-[9px] font-mono uppercase tracking-wider text-slate-400 font-bold">5-Organ CKM Surveillance Matrix (Tap to Inspect)</div>
+                <div id="organMatrixGrid" class="grid grid-cols-2 sm:grid-cols-5 gap-1.5"></div>
+            </div>
+        </section>
+
+        <!-- COLUMN 3: CLINICAL ORCHESTRATOR (RISK GATE + ALL 10 TABS) -->
+        <section class="lg:col-span-4 panel-glass rounded-2xl p-2.5 space-y-2.5">
+            <!-- SYSTEMIC DETERIORATION INDEX & H+6H ACUTE GATE -->
+            <div class="p-2.5 rounded-xl bg-slate-950/95 border border-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-[9.5px] font-mono font-bold uppercase tracking-wider text-slate-300">H+6h Deterioration Index</span>
+                    <span id="riskPercentVal" class="text-base font-mono font-extrabold text-rose-400">89%</span>
+                </div>
+                <div class="w-full h-2 rounded-full bg-slate-900 overflow-hidden border border-slate-800">
+                    <div id="riskProgressBar" class="h-full bg-gradient-to-r from-amber-400 via-rose-500 to-rose-400 transition-all duration-300" style="width: 89%;"></div>
+                </div>
+                <div id="riskSummaryLine" class="text-[10px] font-mono text-rose-300">ACUTE H+6h GATE LOCKED: Unsupervised 12-wk rehab blocked pending stabilization.</div>
+            </div>
+
+            <!-- ORCHESTRATOR TAB BAR (ALL 10 TABS VISIBLE) -->
+            <div class="flex flex-wrap gap-1 pb-1 border-b border-slate-800/80">
+                <button id="tabBtnMedGemma" class="px-2 py-1 rounded-lg text-[9.5px] font-mono font-semibold uppercase bg-slate-900 text-cyan-300 border border-cyan-500/40 cursor-pointer">MedGemma 2</button>
+                <button id="tabBtnEcho" class="px-2 py-1 rounded-lg text-[9.5px] font-mono font-semibold uppercase bg-slate-900 text-teal-300 border border-teal-500/40 cursor-pointer">EchoMesh</button>
+                <button id="tabBtnWatch" class="px-2 py-1 rounded-lg text-[9.5px] font-mono font-semibold uppercase bg-slate-900 text-sky-200 border border-sky-500/40 cursor-pointer">Watch 11-27</button>
+                <button id="tabBtnContact" class="px-2 py-1 rounded-lg text-[9.5px] font-mono font-semibold uppercase bg-slate-900 text-orange-300 border border-orange-500/40 cursor-pointer">Contact-Q</button>
+                <button id="tabBtnKneel" class="px-2 py-1 rounded-lg text-[9.5px] font-mono font-semibold uppercase bg-slate-900 text-sky-300 border border-sky-500/40 cursor-pointer">KNEEL Layout</button>
+                <button id="tabBtnKf" class="px-2 py-1 rounded-lg text-[9.5px] font-mono font-semibold uppercase bg-slate-900 text-amber-300 border border-amber-500/40 cursor-pointer">KIT-KF Factory</button>
+                <button id="tabBtnBiomni" class="px-2 py-1 rounded-lg text-[9.5px] font-mono font-semibold uppercase bg-slate-900 text-fuchsia-300 border border-fuchsia-500/40 cursor-pointer">Biomni Swarm</button>
+                <button id="tabBtnCwm" class="px-2 py-1 rounded-lg text-[9.5px] font-mono font-semibold uppercase bg-slate-900 text-emerald-300 border border-emerald-500/40 cursor-pointer">KIT-CWM (5)</button>
+                <button id="tabBtnA2ui" class="px-2 py-1 rounded-lg text-[9.5px] font-mono font-semibold uppercase bg-slate-900 text-indigo-300 border border-indigo-500/40 cursor-pointer">A2UI 1.0 Rx</button>
+                <button id="tabBtnTrace" class="px-2 py-1 rounded-lg text-[9.5px] font-mono font-semibold uppercase bg-slate-900 text-slate-300 border border-slate-700 cursor-pointer">Trace Log</button>
+            </div>
+
+            <!-- TAB VIEWPORTS -->
+            <div id="viewMedGemma" class="space-y-2.5"></div>
+            <div id="viewEchoMesh" class="hidden space-y-2.5"></div>
+            <div id="viewWatchDemo" class="hidden space-y-2.5"></div>
+            <div id="viewContactQ" class="hidden space-y-2.5"></div>
+            <div id="viewKneelDie" class="hidden space-y-2.5"></div>
+            <div id="viewKfFactory" class="hidden space-y-2.5"></div>
+            <div id="viewBiomniSwarm" class="hidden space-y-2.5"></div>
+            <div id="viewKitCwm" class="hidden space-y-2.5"></div>
+            <div id="viewA2uiRx" class="hidden space-y-2.5"></div>
+            <div id="viewTraceLog" class="hidden space-y-2"></div>
+        </section>
+    </main>
+
+    <!-- KNEEL-130 FULL-SCREEN GDSII DIE INSPECTOR MODAL -->
+    <div id="kneelModal" class="hidden fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md p-3 sm:p-5 flex items-center justify-center">
+        <div class="w-full max-w-6xl max-h-[94vh] overflow-y-auto panel-glass rounded-2xl p-3 sm:p-4 space-y-3 border border-sky-500/40">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                <div>
+                    <h3 class="text-xs sm:text-sm font-mono font-bold text-sky-300 uppercase">KNEEL-130 // IHP SG13G2 (1.60 mm &times; 1.60 mm) Full-Screen GDSII Die Inspector</h3>
+                    <p class="text-[10px] text-slate-400">ECD-001 Governance: NOT TAPE-OUT READY &bull; <span class="text-amber-300 font-semibold">A-08: OPEN</span> &bull; Run #9&ndash;#12 Sync (Palace PROV + PSP103 PVT; Run #13 pad14 pending) &bull; Tap any macro</p>
+                </div>
+                <button onclick="toggleKneelFullscreen(false)" class="px-3 py-1 rounded-lg bg-rose-500/20 text-rose-200 border border-rose-400/50 text-[10px] font-mono font-bold cursor-pointer">CLOSE &times;</button>
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+                <div class="lg:col-span-8 h-[360px] sm:h-[500px] rounded-xl overflow-hidden bg-slate-950 border border-slate-800">
+                    <canvas id="kneelModalCanvas"></canvas>
+                </div>
+                <div id="kneelModalSidebar" class="lg:col-span-4 space-y-2.5 text-[10px]"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOAST MESSAGE BOX (ZERO alert() / confirm()) -->
+    <div id="toastBox" class="hidden fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-xl bg-slate-900 border border-cyan-400/60 text-cyan-100 text-xs font-mono shadow-2xl"></div>
+
+    <script>
+    (function() {
+        'use strict';
+
+        /***********************************************************************
+         * 1. CLINICAL SCENARIOS & 5-ORGAN CKM TOPOLOGY
+         ***********************************************************************/
+        const ORGAN_ORDER = ['heart', 'lungs', 'kidney', 'vascular', 'limbs'];
+
+        const ORGAN_META = {
+            lungs:    { label: 'LUNGS',      nx: 0.555, ny: 0.255, side: 'right', color: '#38bdf8' },
+            heart:    { label: 'HEART',      nx: 0.465, ny: 0.305, side: 'left',  color: '#f43f5e' },
+            vascular: { label: 'VASCULAR',   nx: 0.435, ny: 0.455, side: 'left',  color: '#f59e0b' },
+            kidney:   { label: 'KIDNEY/CKM', nx: 0.575, ny: 0.495, side: 'right', color: '#fb923c' },
+            limbs:    { label: 'LIMBS',      nx: 0.535, ny: 0.785, side: 'right', color: '#22d3ee' }
+        };
+
+        const SCENARIOS = {
+            adhf: {
+                name: 'Acute Heart Failure (ADHF)',
+                baseRisk: 89,
+                organs: {
+                    heart: {
+                        short: '108 bpm', sub: 'LVEDP 28 mmHg', z: '+4.1', status: 'CRITICAL', waveMode: 'tachy',
+                        note: 'Elevated left-ventricular filling pressure (LVEDP 28 mmHg) and NT-proBNP 4850 pg/mL indicate acute decompensation with PIEZO2 baroreflex blunting.',
+                        metrics: [
+                            { k: 'Heart Rate', v: '108 bpm', ref: '60-90', pct: 86, sev: 'crit' },
+                            { k: 'LVEDP Est', v: '28 mmHg', ref: '<15', pct: 92, sev: 'crit' },
+                            { k: 'NT-proBNP', v: '4850 pg/mL', ref: '<300', pct: 95, sev: 'crit' },
+                            { k: 'Cardiac Out', v: '3.4 L/min', ref: '4.5-6.5', pct: 42, sev: 'warn' }
+                        ]
+                    },
+                    lungs: {
+                        short: 'SpO2 90%', sub: 'RR 26 /min', z: '+3.6', status: 'CRITICAL', waveMode: 'congestion',
+                        note: 'Pulmonary venous congestion (PAWP 24 mmHg) and falling thoracic bio-impedance (41 Ohm) precede overt dyspnea by 24-48 hours.',
+                        metrics: [
+                            { k: 'SpO2', v: '90 %', ref: '>95%', pct: 48, sev: 'crit' },
+                            { k: 'Resp Rate', v: '26 /min', ref: '12-18', pct: 84, sev: 'crit' },
+                            { k: 'Thoracic Imp', v: '41 Ohm', ref: '>58', pct: 35, sev: 'warn' },
+                            { k: 'PAWP Est', v: '24 mmHg', ref: '<12', pct: 88, sev: 'crit' }
+                        ]
+                    },
+                    kidney: {
+                        short: 'eGFR 48', sub: 'uACR 142 mg/g', z: '+2.8', status: 'WARNING', waveMode: 'renal',
+                        note: 'Venous renal congestion drives Type-1 cardiorenal syndrome; eGFR_CKDEPI_2021 dropped to 48 mL/min with uACR 142 mg/g.',
+                        metrics: [
+                            { k: 'eGFR (2021)', v: '48 mL/min', ref: '>60', pct: 52, sev: 'warn' },
+                            { k: 'uACR', v: '142 mg/g', ref: '<30', pct: 78, sev: 'warn' },
+                            { k: 'HOMA-IR', v: '3.9', ref: '<2.5', pct: 74, sev: 'warn' },
+                            { k: 'K+ Serum', v: '5.1 mEq/L', ref: '3.5-5.0', pct: 80, sev: 'warn' }
+                        ]
+                    },
+                    vascular: {
+                        short: 'SVR 1890', sub: 'PWV 11.4 m/s', z: '+2.5', status: 'WARNING', waveMode: 'stiff',
+                        note: 'Compensatory peripheral vasoconstriction (SVR 1890 dyn·s/cm5) and stiff arterial reflected wave (PWV 11.4 m/s, PTT 168 ms).',
+                        metrics: [
+                            { k: 'SVR', v: '1890 dyn', ref: '800-1200', pct: 85, sev: 'warn' },
+                            { k: 'PWV', v: '11.4 m/s', ref: '<9.0', pct: 82, sev: 'warn' },
+                            { k: 'PPG PTT', v: '168 ms', ref: '>210', pct: 44, sev: 'warn' },
+                            { k: 'MAP', v: '98 mmHg', ref: '70-100', pct: 68, sev: 'ok' }
+                        ]
+                    },
+                    limbs: {
+                        short: 'Gait 0.62m/s', sub: 'Edema +3', z: '+2.4', status: 'WARNING', waveMode: 'dampened',
+                        note: 'Dependent pretibial fluid accumulation (+3 edema) and slow 0.62 m/s gait speed flag acute functional frailty and fall risk.',
+                        metrics: [
+                            { k: 'Gait Speed', v: '0.62 m/s', ref: '>0.80', pct: 46, sev: 'warn' },
+                            { k: 'Daily Steps', v: '1420 steps', ref: '>4000', pct: 32, sev: 'warn' },
+                            { k: 'Perfusion Idx', v: '1.1 %', ref: '>2.0', pct: 38, sev: 'warn' },
+                            { k: 'Venous Edema', v: '+3 grade', ref: '0', pct: 88, sev: 'crit' }
+                        ]
+                    }
+                }
+            },
+            sepsis: {
+                name: 'Early Sepsis / Microvascular',
+                baseRisk: 84,
+                organs: {
+                    heart: {
+                        short: '124 bpm', sub: 'MAP 61 mmHg', z: '+3.7', status: 'CRITICAL', waveMode: 'tachy',
+                        note: 'Hyperdynamic tachycardia (124 bpm) with collapsed HRV RMSSD (11 ms) and borderline hypotension (MAP 61 mmHg).',
+                        metrics: [
+                            { k: 'Heart Rate', v: '124 bpm', ref: '60-90', pct: 94, sev: 'crit' },
+                            { k: 'HRV RMSSD', v: '11 ms', ref: '>25', pct: 24, sev: 'crit' },
+                            { k: 'MAP', v: '61 mmHg', ref: '>65', pct: 42, sev: 'crit' },
+                            { k: 'Cardiac Out', v: '6.8 L/min', ref: '4.5-6.5', pct: 80, sev: 'warn' }
+                        ]
+                    },
+                    lungs: {
+                        short: 'SpO2 93%', sub: 'RR 25 /min', z: '+2.6', status: 'WARNING', waveMode: 'congestion',
+                        note: 'Tachypnea (RR 25/min) and fever (38.7 °C) drive qSOFA >= 2 escalation criteria.',
+                        metrics: [
+                            { k: 'Resp Rate', v: '25 /min', ref: '12-18', pct: 84, sev: 'crit' },
+                            { k: 'SpO2', v: '93 %', ref: '>95%', pct: 64, sev: 'warn' },
+                            { k: 'Core Temp', v: '38.7 °C', ref: '36.5-37.3', pct: 88, sev: 'crit' },
+                            { k: 'EtCO2', v: '28 mmHg', ref: '35-45', pct: 45, sev: 'warn' }
+                        ]
+                    },
+                    kidney: {
+                        short: 'eGFR 44', sub: 'Lactate 3.4', z: '+3.1', status: 'CRITICAL', waveMode: 'renal',
+                        note: 'Microvascular shunting and rising lactate (3.4 mmol/L) signal acute kidney injury risk (eGFR 44).',
+                        metrics: [
+                            { k: 'eGFR (2021)', v: '44 mL/min', ref: '>60', pct: 44, sev: 'crit' },
+                            { k: 'Lactate', v: '3.4 mmol/L', ref: '<2.0', pct: 88, sev: 'crit' },
+                            { k: 'uACR', v: '95 mg/g', ref: '<30', pct: 70, sev: 'warn' },
+                            { k: 'Urine Out', v: '0.4 mL/kg/h', ref: '>0.5', pct: 38, sev: 'warn' }
+                        ]
+                    },
+                    vascular: {
+                        short: 'SVR 620', sub: 'CRT 4.2 s', z: '+4.0', status: 'CRITICAL', waveMode: 'dampened',
+                        note: 'Distributive vasoplegia (SVR 620) with prolonged 4.2 s capillary refill and collapsing compensatory reserve before overt shock.',
+                        metrics: [
+                            { k: 'SVR', v: '620 dyn', ref: '800-1200', pct: 30, sev: 'crit' },
+                            { k: 'Cap Refill', v: '4.2 sec', ref: '<2.0s', pct: 90, sev: 'crit' },
+                            { k: 'Laser Flux', v: '36 PU', ref: '>65', pct: 34, sev: 'crit' },
+                            { k: 'PPG PTT', v: '285 ms', ref: '180-240', pct: 86, sev: 'warn' }
+                        ]
+                    },
+                    limbs: {
+                        short: 'PPI 0.7%', sub: 'Gait 0.54m/s', z: '+2.3', status: 'WARNING', waveMode: 'dampened',
+                        note: 'Cold peripheral extremities (-2.8 °C skin delta) and severe perfusion index drop (0.7%) require Contact-Q verification.',
+                        metrics: [
+                            { k: 'Perfusion Idx', v: '0.7 %', ref: '>2.0', pct: 22, sev: 'crit' },
+                            { k: 'Skin Delta', v: '-2.8 °C', ref: '±0.5°C', pct: 84, sev: 'warn' },
+                            { k: 'Gait Speed', v: '0.54 m/s', ref: '>0.80', pct: 36, sev: 'warn' },
+                            { k: 'Daily Steps', v: '680 steps', ref: '>4000', pct: 18, sev: 'warn' }
+                        ]
+                    }
+                }
+            },
+            ckm_renal: {
+                name: 'Silent CKM Renal Decline',
+                baseRisk: 64,
+                organs: {
+                    heart: {
+                        short: '68 bpm', sub: 'HRV 38 ms', z: '+0.4', status: 'STABLE', waveMode: 'normal',
+                        note: 'Resting HR (68 bpm) appears calm under beta-blocker therapy, masking silent renal-vascular progression.',
+                        metrics: [
+                            { k: 'Heart Rate', v: '68 bpm', ref: '60-90', pct: 52, sev: 'ok' },
+                            { k: 'HRV RMSSD', v: '38 ms', ref: '>25', pct: 68, sev: 'ok' },
+                            { k: 'NT-proBNP', v: '210 pg/mL', ref: '<300', pct: 55, sev: 'ok' },
+                            { k: 'Cardiac Out', v: '5.1 L/min', ref: '4.5-6.5', pct: 70, sev: 'ok' }
+                        ]
+                    },
+                    lungs: {
+                        short: 'SpO2 97%', sub: 'RR 15 /min', z: '+0.2', status: 'STABLE', waveMode: 'normal',
+                        note: 'Pulmonary gas exchange and sleep regularity (82%) remain stable; safe for supervised 12-week KIT-CWM coaching.',
+                        metrics: [
+                            { k: 'SpO2', v: '97 %', ref: '>95%', pct: 92, sev: 'ok' },
+                            { k: 'Resp Rate', v: '15 /min', ref: '12-18', pct: 50, sev: 'ok' },
+                            { k: 'Thoracic Imp', v: '64 Ohm', ref: '>58', pct: 84, sev: 'ok' },
+                            { k: 'Sleep Reg', v: '82 %', ref: '>75%', pct: 82, sev: 'ok' }
+                        ]
+                    },
+                    kidney: {
+                        short: 'eGFR 52', sub: 'uACR 185 mg/g', z: '+3.5', status: 'WARNING', waveMode: 'renal',
+                        note: 'Silent CKM Stage 3a-A2 progression: eGFR 52 mL/min, uACR 185 mg/g, and HbA1c 7.6% warrant SGLT2i/RASi review.',
+                        metrics: [
+                            { k: 'eGFR (2021)', v: '52 mL/min', ref: '>60', pct: 55, sev: 'warn' },
+                            { k: 'uACR', v: '185 mg/g', ref: '<30', pct: 84, sev: 'crit' },
+                            { k: 'HbA1c', v: '7.6 %', ref: '<7.0%', pct: 76, sev: 'warn' },
+                            { k: 'HOMA-IR', v: '4.2', ref: '<2.5', pct: 78, sev: 'warn' }
+                        ]
+                    },
+                    vascular: {
+                        short: 'PWV 10.6', sub: 'SBP 138 mmHg', z: '+2.1', status: 'WARNING', waveMode: 'stiff',
+                        note: 'Subclinical arterial stiffening (PWV 10.6 m/s) and cuffless SBP 138 mmHg correlate with glomerular hyperfiltration.',
+                        metrics: [
+                            { k: 'PWV', v: '10.6 m/s', ref: '<9.0', pct: 74, sev: 'warn' },
+                            { k: 'Cuffless SBP', v: '138 mmHg', ref: '<130', pct: 72, sev: 'warn' },
+                            { k: 'PPG PTT', v: '184 ms', ref: '>210', pct: 54, sev: 'warn' },
+                            { k: 'TC/HDL', v: '4.9', ref: '<4.0', pct: 75, sev: 'warn' }
+                        ]
+                    },
+                    limbs: {
+                        short: 'Gait 0.94m/s', sub: '4650 steps', z: '+0.6', status: 'STABLE', waveMode: 'normal',
+                        note: 'Preserved functional mobility (0.94 m/s) makes patient eligible for gradual 12-week KIT-CWM mobility plan.',
+                        metrics: [
+                            { k: 'Gait Speed', v: '0.94 m/s', ref: '>0.80', pct: 78, sev: 'ok' },
+                            { k: 'Daily Steps', v: '4650 steps', ref: '>4000', pct: 76, sev: 'ok' },
+                            { k: 'Perfusion Idx', v: '2.6 %', ref: '>2.0', pct: 74, sev: 'ok' },
+                            { k: 'Fall Risk', v: '14 %', ref: '<20%', pct: 28, sev: 'ok' }
+                        ]
+                    }
+                }
+            },
+            baseline: {
+                name: 'Normovolemic Baseline',
+                baseRisk: 18,
+                organs: {
+                    heart: {
+                        short: '64 bpm', sub: 'LVEDP 10 mmHg', z: '-0.3', status: 'STABLE', waveMode: 'normal',
+                        note: 'Normovolemic sinus rhythm (64 bpm, NT-proBNP 115 pg/mL) with strong vagal tone.',
+                        metrics: [
+                            { k: 'Heart Rate', v: '64 bpm', ref: '60-90', pct: 48, sev: 'ok' },
+                            { k: 'LVEDP Est', v: '10 mmHg', ref: '<15', pct: 36, sev: 'ok' },
+                            { k: 'NT-proBNP', v: '115 pg/mL', ref: '<300', pct: 28, sev: 'ok' },
+                            { k: 'Cardiac Out', v: '5.4 L/min', ref: '4.5-6.5', pct: 74, sev: 'ok' }
+                        ]
+                    },
+                    lungs: {
+                        short: 'SpO2 98%', sub: 'RR 14 /min', z: '-0.2', status: 'STABLE', waveMode: 'normal',
+                        note: 'Clear lung fields, SpO2 98%, overnight ODI 2.1 dips/hr.',
+                        metrics: [
+                            { k: 'SpO2', v: '98 %', ref: '>95%', pct: 96, sev: 'ok' },
+                            { k: 'Resp Rate', v: '14 /min', ref: '12-18', pct: 46, sev: 'ok' },
+                            { k: 'Thoracic Imp', v: '68 Ohm', ref: '>58', pct: 88, sev: 'ok' },
+                            { k: 'Sleep Reg', v: '88 %', ref: '>75%', pct: 88, sev: 'ok' }
+                        ]
+                    },
+                    kidney: {
+                        short: 'eGFR 78', sub: 'uACR 12 mg/g', z: '-0.4', status: 'STABLE', waveMode: 'normal',
+                        note: 'Healthy renal filtration (eGFR 78 mL/min) and normoalbuminuria (uACR 12 mg/g).',
+                        metrics: [
+                            { k: 'eGFR (2021)', v: '78 mL/min', ref: '>60', pct: 84, sev: 'ok' },
+                            { k: 'uACR', v: '12 mg/g', ref: '<30', pct: 20, sev: 'ok' },
+                            { k: 'HOMA-IR', v: '1.6', ref: '<2.5', pct: 35, sev: 'ok' },
+                            { k: 'TC/HDL', v: '3.1', ref: '<4.0', pct: 42, sev: 'ok' }
+                        ]
+                    },
+                    vascular: {
+                        short: 'SVR 1040', sub: 'PWV 7.8 m/s', z: '-0.1', status: 'STABLE', waveMode: 'normal',
+                        note: 'Compliant vasculature (PWV 7.8 m/s, PTT 232 ms, SVR 1040) with intact vasomotion.',
+                        metrics: [
+                            { k: 'SVR', v: '1040 dyn', ref: '800-1200', pct: 52, sev: 'ok' },
+                            { k: 'PWV', v: '7.8 m/s', ref: '<9.0', pct: 48, sev: 'ok' },
+                            { k: 'PPG PTT', v: '232 ms', ref: '>210', pct: 82, sev: 'ok' },
+                            { k: 'MAP', v: '86 mmHg', ref: '70-100', pct: 55, sev: 'ok' }
+                        ]
+                    },
+                    limbs: {
+                        short: 'Gait 1.08m/s', sub: '5400 steps', z: '-0.5', status: 'STABLE', waveMode: 'normal',
+                        note: 'Strong lower-limb function (gait 1.08 m/s, 15 chair stands/30s, 3.2% perfusion index).',
+                        metrics: [
+                            { k: 'Gait Speed', v: '1.08 m/s', ref: '>0.80', pct: 90, sev: 'ok' },
+                            { k: 'Daily Steps', v: '5400 steps', ref: '>4000', pct: 86, sev: 'ok' },
+                            { k: 'Perfusion Idx', v: '3.2 %', ref: '>2.0', pct: 84, sev: 'ok' },
+                            { k: 'Fall Risk', v: '9 %', ref: '<20%', pct: 18, sev: 'ok' }
+                        ]
+                    }
+                }
+            }
+        };
+
+        /***********************************************************************
+         * 2. CORE SIMULATION STATE & UTILITIES
+         ***********************************************************************/
+        let activeScenario = 'adhf';
+        let activeOrgan = 'heart';
+        let activeTab = 'medgemma';
+        let isPlaying = true;
+        let autoCrawl = true;
+        let simSpeed = 1;
+        let simTime = 0;
+        let autoCrawlTimer = 0;
+        let ikLegsCount = 10;
+        let tendrilCount = 5;
+        let rxDoseReduction = 0;
+
+        let crawler = { x: 0.465, y: 0.305, tx: 0.465, ty: 0.305, angle: 0 };
+        const traceLogs = [];
+
+        function addLog(tag, msg) {
+            const ts = new Date().toTimeString().slice(0, 8);
+            traceLogs.unshift({ ts, tag, msg });
+            if (traceLogs.length > 60) traceLogs.pop();
+            if (activeTab === 'trace') renderTraceLog();
+        }
+
+        function showToast(msg) {
+            const el = document.getElementById('toastBox');
+            if (!el) return;
+            el.textContent = msg;
+            el.classList.remove('hidden');
+            clearTimeout(el._timer);
+            el._timer = setTimeout(() => el.classList.add('hidden'), 2800);
+        }
+
+        function getEffectiveRisk() {
+            const base = SCENARIOS[activeScenario].baseRisk;
+            return Math.max(8, Math.round(base - rxDoseReduction));
+        }
+
+        /***********************************************************************
+         * 3. MODULE STATES (MEDGEMMA 2, ECHOMESH, WATCH, CONTACT-Q, KNEEL, KF, BIOMNI, CWM, A2UI)
+         ***********************************************************************/
+        let medGemmaState = {
+            mode: 'offline', // offline | local | cli
+            endpointUrl: 'http://127.0.0.1:8080/v1/chat/completions',
+            modelName: 'google/medgemma-2-E4B-it',
+            preset: 'cxr', // cxr | derm | ecg
+            uploadedName: '',
+            uploadedDataUrl: '',
+            noteText: '68M with HFrEF, 3-day progressive orthopnea and +3 pretibial edema. Watch SpO2 90%, RR 26/min, HR 108 bpm. Portable chest film obtained at clinic; assess pulmonary congestion and organize observations.',
+            pingStatus: 'READY (OFFLINE SANDBOX)',
+            running: false,
+            lastLatencyMs: 68,
+            lastOutput: null
+        };
+
+        const ECHOMESH_SCENARIOS = {
+            normal_walk:     { short: 'Normal Walk',    mode: 'M2-Track',       mpjpe: 4.8, rotErr: 9.2,  symmetry: 96, obs: 'Symmetric arm-leg swing; gait cadence 104 spm; resting HR stable.', riskNote: 'Baseline mobility preserved.' },
+            asym_walk:       { short: 'Slow Asym Walk', mode: 'M3-Investigate', mpjpe: 5.4, rotErr: 10.8, symmetry: 74, obs: 'Left-right stride asymmetry (74%) + reduced knee flexion with elevated HR response.', riskNote: 'Early frailty / gait instability signal.' },
+            sit_stand:       { short: 'Sit-to-Stand',   mode: 'M4-Guided',      mpjpe: 4.6, rotErr: 8.9,  symmetry: 89, obs: '5XSST rise slowed (12→18s) with compensatory anterior trunk flexion.', riskNote: 'Lower-limb fatigue + prolonged HR recovery.' },
+            restricted_knee: { short: 'Restricted Knee',mode: 'M3-Investigate', mpjpe: 5.7, rotErr: 11.4, symmetry: 78, obs: 'Reduced right knee flexion paired with compensatory lumbar trunk sway.', riskNote: 'Graph fusion catches multi-joint compensation.' },
+            postural_sway:   { short: 'Postural Sway',  mode: 'M3-Investigate', mpjpe: 5.1, rotErr: 10.1, symmetry: 81, obs: 'Elevated mediolateral trunk & head sway during standing balance.', riskNote: 'Fall-risk assessment warranted.' },
+            upper_rehab:     { short: 'Upper Rehab',    mode: 'M4-Guided',      mpjpe: 4.3, rotErr: 8.4,  symmetry: 91, obs: 'Supervised shoulder abduction ROM tracked cleanly at 12 mW active sonar.', riskNote: 'Home rehab adherence & form verified.' }
+        };
+
+        let echoState = {
+            enabled: true,
+            scenarioKey: 'sit_stand',
+            estimator: 'C',
+            multipathNoise: false,
+            bandwidthKhz: 5,
+            dutyCyclePct: 10
+        };
+
+        let watchState = {
+            screen: 'chair',
+            linkedOrgan: 'limbs',
+            linkLabel: 'WATCH -> LIMBS (30s CHAIR STAND)',
+            linkPulse: 0,
+            hapticPulse: 0
+        };
+
+        const CONTACT_CONFIGS = {
+            cfg1_ppg_imu:     { short: '1. PPG+IMU',            name: 'Config 1: PPG + IMU (Baseline)', powerMw: 0.0, falseAcceptRate: '28.2%', preservedGenuine: '89%', canSeeForce: false, canSeeTemp: false, canDecoupleBend: false, note: 'Existing watch baseline. Cannot separate strap slippage or wrist flexion from a genuine optical perfusion drop.' },
+            cfg2_cots_local:  { short: '2. +Force/Therm (COTS)',name: 'Config 2: PPG + IMU + Local Force + Thermistor (COTS First)', powerMw: 1.4, falseAcceptRate: '6.1%', preservedGenuine: '96%', canSeeForce: true, canSeeTemp: true, canDecoupleBend: false, note: 'Simplest path to carry forward: local load cell near optical head + thermistor catches fit loss & thermal drift.' },
+            cfg3_sinm_bilayer:{ short: '3. +Si-NM Bilayer',     name: 'Config 3: + Paired [110]/[100] Si-NM Bilayer (Sci. Adv. 2026)', powerMw: 6.3, falseAcceptRate: '3.4%', preservedGenuine: '97%', canSeeForce: true, canSeeTemp: true, canDecoupleBend: true, note: 'Hardware-encoded separation: [110] bilayer sum/diff decouples stretch vs bend; [100] thermal ref (0.10–3.55% crosstalk).' }
+        };
+
+        const CONTACT_TEST_CASES = {
+            fit_artifact:  { short: 'Fit/Bend Slip',   phantomPulsePct: 100, localForceN: 0.35, strapStretchPct: 18, wristBendDeg: 32, tempDeltaC: 0.2 },
+            genuine_drop:  { short: 'Genuine Drop',    phantomPulsePct: 58,  localForceN: 1.45, strapStretchPct: 3,  wristBendDeg: 4,  tempDeltaC: 0.1 },
+            thermal_drift: { short: 'Thermal Drift',   phantomPulsePct: 98,  localForceN: 1.40, strapStretchPct: 4,  wristBendDeg: 5,  tempDeltaC: 3.8 },
+            combined_drop: { short: 'Fit + Perfusion', phantomPulsePct: 62,  localForceN: 0.48, strapStretchPct: 22, wristBendDeg: 28, tempDeltaC: 1.9 }
+        };
+
+        let contactQState = {
+            configKey: 'cfg2_cots_local',
+            testCaseKey: 'fit_artifact',
+            phantomPulsePct: 100,
+            localForceN: 0.35,
+            strapStretchPct: 18,
+            wristBendDeg: 32,
+            tempDeltaC: 0.2
+        };
+
+        const KNEEL_BLOCKS = [
+            { id: 'xo32',   name: '32M XO',      x: 0.10, y: 0.11, w: 0.20, h: 0.16, color: '#38bdf8', power: '0.35 mW (EST)',      badge: 'EST',       spec: 'Pierce 32 MHz crystal osc, \u00b120 ppm, switchable startup bias (budget / concept only).', eda: 'No transistor-level SPICE/EM run in CI yet. Target neg-R > 5x ESR; startup < 650 us.' },
+            { id: 'aon',    name: 'AON RUN 11N', x: 0.10, y: 0.30, w: 0.24, h: 0.26, color: '#10b981', power: '24nA* / \u2264101.4nA', badge: 'BEHAV',  spec: 'ECD-001-A01 accepted (0.308 mm\u00b2, 532.4\u00d7578.0 \u00b5m). A-04 Opt-B ceiling: AON \u2264101.4 nA, Sys \u2264161.4 nA. FROZEN \u2022 NO ACOUSTIC IP.', eda: 'G5 BEHAV (53110686662): WRIST_37C 24.0/90.0 nA, TT_27C 18.0/78.0 nA, FF_60C 79.6/139.6 nA (86.5%; Nov 28 doc cited 175.9 nA), SS_M10C 8.0/60.0 nA. V_ret 0.960\u20131.199 V; droop 34.1\u201342.5 mV.' },
+            { id: 'rtc32k', name: '32k RTC',     x: 0.10, y: 0.59, w: 0.20, h: 0.14, color: '#34d399', power: '48 nA (BUDG)',       badge: 'BEHAV',     spec: 'Low-drive 32.768 kHz sleep timebase + wake timer (part of 60 nA non-AON budget).', eda: 'G5 BEHAV combined-minus-AON delta: 60 nA (TT/FF), 66 nA (37\u00b0C), 52 nA (-10\u00b0C). Not yet isolated at transistor level.' },
+            { id: 'nvm',    name: 'Trim NVM',    x: 0.10, y: 0.76, w: 0.20, h: 0.12, color: '#a78bfa', power: '12 nA (BUDG)',       badge: 'BEHAV',     spec: 'Per-channel DCO/PA trim LUT & bounded calibration fallback (part of 60 nA non-AON budget).', eda: 'Tracked inside A-04 Opt-B \u2264161.4 nA total system sleep ceiling; not yet isolated at transistor level.' },
+            { id: 'tdc',    name: 'Vernier TDC', x: 0.37, y: 0.11, w: 0.18, h: 0.16, color: '#22d3ee', power: '0.42 mW (EST)',      badge: 'EST',       spec: '12 ps resolution Vernier Flash TDC for closed-loop ADPLL (budget / concept only).', eda: 'No transistor-level SPICE run in CI yet. DNW isolated from digital sea-of-gates.' },
+            { id: 'rfldo',  name: 'RF LDO 1.2V', x: 0.37, y: 0.30, w: 0.18, h: 0.14, color: '#f59e0b', power: '1.2V (M3 PREP)',     badge: 'M3 PREP',   spec: 'PMOS pass LDO for DCO/TDC; sizing & LV/HV choice UNFROZEN (V_BAT max 1.98 V vs 1.2 V LV rating flagged).', eda: 'M3 PSP103 probe PASS (id_lv 214.5/178.6/258.2 \u00b5A; id_hv 104.3/80.8/132.2 \u00b5A). G6 BEHAV: RF Step 1.52\u20132.49 mV, BO+Step 1.52\u20137.79 mV (1.28 V), Recov 1.1999\u20131.2000 V.' },
+            { id: 'dco',    name: '2.4G LC-DCO', x: 0.58, y: 0.11, w: 0.31, h: 0.33, color: '#f43f5e', power: '~1.97 mW* (PROV)',   badge: 'A-08 OPEN', spec: 'A-08: OPEN. TopMetal2 (3 \u00b5m) 2-turn octagonal coil (266/218 \u00b5m, 10/4 \u00b5m, 32\u00d7TopVia2, DRC PASS) + 4-bit cap_cmim (1537.9..2527.3 fF, 9.32 \u00b5m sq, 2608.5 \u00b5m\u00b2, bcs/typ/wcs 118.76/131.78/144.81 fF).', eda: 'Run #9 palace:L2_tight (PROV): L=1.8697 nH, Q=14.198, R_s=2.0188 \u03a9, Peak Q=26.57@8.3G, SRF=23.99 GHz, C_par=23.54 fF, snp2le RMSE_fit=4.062%. Run #12 PSP103 (W=65u/L=0.13u ng=13, MOS tail 40u\u2192160u L=0.5u): BLE PVT=TRUE (2.3806..2.7422 GHz), 1.96\u20131.99 mW @27\u00b0C (1.89\u20132.07 mW PVT; 1.15 mW target exceeded). Worst SS/wcs/85\u00b0C/c15: 0.375 Vpp / 31.98 ns; peak FF/bcs/-10\u00b0C/c0: 1.497 V SE. openEMS PML_8 bug isolated (c9_pml_pad fixed +13.8\u2192+0.003 \u03a9); Run #13 pad14 cross-check pending.' },
+            { id: 'paldo',  name: 'PA LDO 1.8V', x: 0.58, y: 0.47, w: 0.14, h: 0.16, color: '#fb923c', power: '2.5\u21921.8V Sw',   badge: 'BEHAV',     spec: 'A-06 regulated 2.50 V \u00b15% upstream rail (sg13_hv_* 3.3 V thick-oxide) feeding 1.8 V PA rail; dual UVLO + active 12 \u03a9 discharge clamp during OPT_SYNC & brownout.', eda: 'G6 BEHAV (53110686662): PA I@SPAD=0.000 \u00b5A, PA V@SPAD=0.3203 V, PA I@BO=0.000 \u00b5A, PA V@BO=0.1942\u20130.2424 V (<0.50 V), PA Recov=1.7984 V.' },
+            { id: 'pa',     name: 'Class-D/E PA',x: 0.74, y: 0.47, w: 0.15, h: 0.27, color: '#e879f9', power: '0 dBm TX (EST)',     badge: 'EST',       spec: 'Segmented NMOS switching PA + TopMetal2 balun/choke; ramped edges (budget / concept only).', eda: 'No PA SPICE/EM run in CI yet. \u226430 \u00b5J target; reserve guard-ring & clearance away from LC-DCO tank to limit injection pulling.' },
+            { id: 'adpll',  name: 'ADPLL+GFSK',  x: 0.37, y: 0.47, w: 0.18, h: 0.24, color: '#818cf8', power: '0.28 mW (EST)',      badge: 'EST',       spec: 'Digital loop filter + BT=0.5 Gaussian FIR (\u00b1250 kHz) + \u0394\u03a3 modulator (concept).', eda: 'LibreLane LV Core P1 target; 438-signal facing-pin contract with AON. No transistor/EM sign-off yet.' },
+            { id: 'mac',    name: 'BLE MAC+SPI', x: 0.37, y: 0.74, w: 0.52, h: 0.14, color: '#60a5fa', power: '0.18 mW (VH OK)',    badge: 'VH OK',     spec: 'kneel130_spi_optsync (0x00\u20130x28), CRC24/whitening, SPI slave + WAKE/IRQ + OPT_SYNC.', eda: 'Cortex-M33 Renode CI PASS (53143809808, 1m11s). Option 1 LibreLane SG13G2 harden skipped on Run #11 baseline; Wave 5 wrapper 0.614 mm\u00b2 \u2192 0.55 mm\u00b2 target. Power/area pre-synthesis.' }
+        ];
+
+        const KNEEL_CI_EVIDENCE = {
+            emRun: 'Run #9 (52989166797) \u2022 palace:L2_tight PROV',
+            emLine: 'L=1.8697 nH | Q=14.198 | R_s=2.0188 \u03a9 | SRF=23.99 GHz | C_par=23.54 fF',
+            mimLine: 'cap_cmim 9.32 \u00b5m sq: bcs=118.76 (-9.89%) / typ=131.78 / wcs=144.81 (+9.89%) fF',
+            dcoRun: 'Run #12 (53143809818) \u2022 PSP103 + MOS Tail',
+            dcoLine: 'BLE PVT=TRUE (2.3806..2.7422 GHz) | 1.96\u20131.99 mW @27\u00b0C (vs 1.15 mW old est)',
+            oeLine: 'PML_8 bug isolated: unpad +13.80 \u03a9 \u2192 c9_pml_pad +0.0029 \u03a9 (Run #13 pad14 pending)',
+            fwLine: 'Baseline Silicon CI 53110686662 (BEHAVIORAL_PRECHECK) \u2022 FW CI 53143809808 PASS'
+        };
+
+        let kneelState = {
+            selectedId: 'dco',
+            txState: 'SLEEP (24nA* / \u2264101.4nA)',
+            activeChannel: null,
+            burstCount: 0,
+            burstTimer: 0,
+            optSync: true,
+            p1FacingPins: true,
+            showRevBAco: false,
+            autoSync: true,
+            syncRev: 12,
+            lastSyncSource: 'CI_RUN12',
+            lastSyncDetail: 'Run #9\u2013#12 synced (A-08: OPEN; Palace PROV + PSP103 PVT)',
+            lastSyncTime: new Date().toTimeString().slice(0, 8),
+            syncPulse: 0,
+            simPowerAwarePass: false,
+            simLdoSeqPass: false,
+            ihpHvFoundrySigned: false,
+            layers: { tm2: true, metal: true, mim: true, dnw: true, stdcell: true, rf: true },
+            vhTarget: 'efr32xg24',
+            vhRtos: 'zephyr',
+            vhNodes: 2,
+            vhStatus: 'READY',
+            vhAiStep: 0,
+            vhLog: 'Virtual board ready: Renode Cortex-M33 CI PASS (53143809808, 1m11s). KNEEL-130 SPI/OPT_SYNC verified; A-08 EM remains OPEN.'
+        };
+
+        let kfSkills = [
+            { id: 'skill.cardiorenal_fusion@v1.4', pillar: 'PROCEDURAL_SKILL', evidence: 'arXiv:2603.27787v4', rule: 'Fuse longitudinal eGFR_CKDEPI_2021 slope + uACR albuminuria before clearing 12-wk mobility plans.', status: 'PROMOTED' },
+            { id: 'domain.beta_blocker_hr_guard@v1.2', pillar: 'SEMANTIC_DOMAIN', evidence: 'KIT-SDBench', rule: 'Separate pharmacologic resting HR suppression (Carvedilol) from autonomic recovery.', status: 'PROMOTED' },
+            { id: 'fhir.karnataka_lab_ttl@v1.6', pillar: 'DATA_ACCESS_GUIDE', evidence: 'Karnataka RPM Cohort', rule: 'Enforce 72h acute / 336h chronic lab validity TTL on episodic FHIR Observation resources.', status: 'PROMOTED' }
+        ];
+
+        let biomniState = {
+            mode: 'hypothesis_tournament',
+            agents: 10,
+            lastRun: null
+        };
+
+        let cwmState = {
+            plan: 'gradual_mobility',
+            cohort: 'bengaluru_urban'
+        };
+
+        let a2uiApplied = { diuretic: false, sglt2: false, sepsis_bundle: false };
+
+        /***********************************************************************
+         * 4. HELPER EVALUATORS (CONTACT-Q, WATCH, KNEEL GATES)
+         ***********************************************************************/
+        function evaluateContactQuality() {
+            const cfg = CONTACT_CONFIGS[contactQState.configKey];
+            const forceBad = contactQState.localForceN < 0.75 || contactQState.localForceN > 2.4;
+            const bendBad = Math.abs(contactQState.wristBendDeg) >= 20;
+            const stretchBad = contactQState.strapStretchPct >= 14;
+            const thermalBad = Math.abs(contactQState.tempDeltaC) >= 2.0;
+            const genuineDrop = contactQState.phantomPulsePct <= 75;
+
+            const contactAtten = (forceBad ? 0.34 : 0) + (bendBad ? 0.14 : 0) + (thermalBad ? 0.06 : 0);
+            const observedPpgPct = Math.max(20, Math.round(contactQState.phantomPulsePct * (1 - contactAtten)));
+
+            const epsStretch = contactQState.strapStretchPct * 0.01;
+            const epsBend = (contactQState.wristBendDeg / 45) * 0.12;
+            const dT = contactQState.tempDeltaC;
+            const drTop110 = +(((epsStretch + epsBend) * 45 * 0.25) + dT * 0.13).toFixed(2);
+            const drBot110 = +(((epsStretch - epsBend) * 45 * 0.25) + dT * 0.13).toFixed(2);
+            const drRef100 = +((epsStretch * 2 * 0.02) + dT * 0.08).toFixed(2);
+            const decoupledStretch = +(((drTop110 + drBot110) / 2) - drRef100 * 1.62).toFixed(2);
+            const decoupledBend = +((drTop110 - drBot110) / 2).toFixed(2);
+
+            let state = 'VALID';
+            let reason = 'Stable watch-skin contact; optical perfusion window cleared for KIT Agent.';
+            let badgeCls = 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50';
+            let agentAction = genuineDrop ? 'ACCEPT GENUINE PERFUSION DECLINE -> Clinical review' : 'ACCEPT NORMAL BASELINE -> Digital Twin';
+
+            if (!cfg.canSeeForce && !cfg.canSeeTemp) {
+                if (observedPpgPct <= 75) {
+                    state = 'FALSE_ACCEPT_RISK';
+                    reason = 'PPG+IMU baseline sees -' + (100 - observedPpgPct) + '% pulse drop without contact channel.';
+                    badgeCls = 'bg-rose-500/20 text-rose-200 border-rose-400/50';
+                    agentAction = genuineDrop ? 'ACCEPTED (UNVERIFIED CONTACT)' : 'MISCLASSIFIED FIT ARTIFACT AS PERFUSION DROP!';
+                }
+            } else {
+                const mechIssue = (cfg.canSeeForce && forceBad) || (cfg.canDecoupleBend && (bendBad || stretchBad));
+                const tempIssue = cfg.canSeeTemp && thermalBad;
+                if (mechIssue && genuineDrop) {
+                    state = 'UNAVAILABLE';
+                    reason = 'Compromised contact (' + contactQState.localForceN.toFixed(2) + ' N) during perfusion drop.';
+                    badgeCls = 'bg-rose-500/20 text-rose-200 border-rose-400/50';
+                    agentAction = 'MARK UNAVAILABLE (Do NOT treat as normal)';
+                } else if (mechIssue) {
+                    state = 'UNCERTAIN_FIT';
+                    reason = cfg.canDecoupleBend
+                        ? 'Hardware-decoupled bend (' + decoupledBend + '%) & stretch (' + decoupledStretch + '%) explain optical drop.'
+                        : 'Local force (' + contactQState.localForceN.toFixed(2) + ' N) flags strap fit slip.';
+                    badgeCls = 'bg-amber-500/20 text-amber-200 border-amber-400/50';
+                    agentAction = 'FLAG UNCERTAIN_FIT -> Suppress false perfusion alarm';
+                } else if (tempIssue) {
+                    state = 'UNCERTAIN_THERMAL';
+                    reason = 'Thermal ref (+' + dT.toFixed(1) + ' °C) flags contact/self-heating drift.';
+                    badgeCls = 'bg-amber-500/20 text-amber-200 border-amber-400/50';
+                    agentAction = 'HOLD FOR THERMAL RECOVERY (~23s)';
+                } else if (genuineDrop) {
+                    state = 'VALID_PERFUSION_DROP';
+                    reason = 'Stable contact (' + contactQState.localForceN.toFixed(2) + ' N) confirms genuine perfusion decline.';
+                    badgeCls = 'bg-sky-500/20 text-sky-200 border-sky-400/50';
+                    agentAction = 'PRESERVE GENUINE DROP -> Escalate to MedGemma 2';
+                }
+            }
+
+            return { cfg, state, reason, badgeCls, agentAction, observedPpgPct, drTop110, drBot110, drRef100, decoupledStretch, decoupledBend };
+        }
+
+        function computeWatchMetrics() {
+            const isAdhf = activeScenario === 'adhf';
+            const isSepsis = activeScenario === 'sepsis';
+            const isCkm = activeScenario === 'ckm_renal';
+            const chairUsual = 14, chairToday = isAdhf ? 9 : (isSepsis ? 8 : (isCkm ? 12 : 15));
+            const cri = isSepsis ? 42 : (isAdhf ? 56 : (isCkm ? 76 : 89));
+            const fluxToday = isSepsis ? 36 : (isAdhf ? 44 : (isCkm ? 58 : 74));
+            const crtToday = isSepsis ? 4.2 : (isAdhf ? 2.5 : (isCkm ? 1.9 : 1.5));
+            const news2 = isSepsis ? 8 : (isAdhf ? 7 : (isCkm ? 2 : 0));
+            return { chairUsual, chairToday, cri, fluxToday, crtToday, news2 };
+        }
+
+        function getKneelGates() {
+            return [
+                { id: 'G1', name: 'AON Run 11N Freeze & DRC/LVS',             pass: true,                        state: 'PASS' },
+                { id: 'G2', name: 'Wave 5 Inter-Macro Slew (438-Pin P1)',     pass: kneelState.p1FacingPins,     state: kneelState.p1FacingPins ? 'PASS' : 'PENDING' },
+                { id: 'G3', name: 'OPT_SYNC + Contact-Q (Renode CI 53143809)',pass: kneelState.optSync,          state: kneelState.optSync ? 'PASS' : 'PENDING' },
+                { id: 'G4', name: 'Macro #2 EM & DCO (A-08: Run #13 pad14)',  pass: false,                       state: 'OPEN' },
+                { id: 'G5', name: 'Power-Aware Soak/Wake (53110686662)',      pass: kneelState.simPowerAwarePass,state: kneelState.simPowerAwarePass ? 'PASS' : 'BEHAV' },
+                { id: 'G6', name: 'LDO Seq / 1.28V BO / Clamp (53110686662)', pass: kneelState.simLdoSeqPass,    state: kneelState.simLdoSeqPass ? 'PASS' : 'BEHAV' },
+                { id: 'G7', name: 'IHP Foundry HV@1.2V Sign-Off',             pass: kneelState.ihpHvFoundrySigned,state: kneelState.ihpHvFoundrySigned ? 'PASS' : 'PENDING' }
+            ];
+        }
+
+        function syncKneelWithSentinel(src, detail) {
+            kneelState.syncRev += 1;
+            kneelState.lastSyncSource = src;
+            kneelState.lastSyncDetail = detail;
+            kneelState.lastSyncTime = new Date().toTimeString().slice(0, 8);
+            kneelState.syncPulse = 1.0;
+            if (activeTab === 'kneel') renderKneelDie();
+        }
+
+        /***********************************************************************
+         * 5. CANVAS 1: 5-ORGAN CKM BODY MESH + AUTONOMOUS IK CRAWLER
+         ***********************************************************************/
+        function drawSentinelMesh(canvas) {
+            if (!canvas) return;
+            const rect = canvas.getBoundingClientRect();
+            if (rect.width < 10 || rect.height < 10) return;
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const w = Math.floor(rect.width * dpr);
+            const h = Math.floor(rect.height * dpr);
+            if (canvas.width !== w || canvas.height !== h) {
+                canvas.width = w;
+                canvas.height = h;
+            }
+            const ctx = canvas.getContext('2d');
+            ctx.save();
+            ctx.scale(dpr, dpr);
+            const W = rect.width;
+            const H = rect.height;
+
+            // Background grid
+            ctx.fillStyle = '#020617';
+            ctx.fillRect(0, 0, W, H);
+            ctx.strokeStyle = 'rgba(30, 41, 59, 0.45)';
+            ctx.lineWidth = 1;
+            for (let gx = 0; gx < W; gx += 26) {
+                ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+            }
+            for (let gy = 0; gy < H; gy += 26) {
+                ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+            }
+
+            // Stylized anatomical silhouette
+            const cx = W * 0.5;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+            ctx.lineWidth = 1.8;
+
+            // Head
+            ctx.beginPath();
+            ctx.arc(cx, H * 0.11, H * 0.058, 0, Math.PI * 2);
+            ctx.fill(); ctx.stroke();
+
+            // Torso + arms + legs
+            ctx.beginPath();
+            ctx.moveTo(cx - W * 0.04, H * 0.17);
+            ctx.lineTo(cx - W * 0.16, H * 0.21);
+            ctx.lineTo(cx - W * 0.22, H * 0.48); // left arm/wrist
+            ctx.lineTo(cx - W * 0.16, H * 0.49);
+            ctx.lineTo(cx - W * 0.12, H * 0.30);
+            ctx.lineTo(cx - W * 0.11, H * 0.56);
+            ctx.lineTo(cx - W * 0.14, H * 0.92);
+            ctx.lineTo(cx - W * 0.04, H * 0.92);
+            ctx.lineTo(cx, H * 0.62);
+            ctx.lineTo(cx + W * 0.04, H * 0.92);
+            ctx.lineTo(cx + W * 0.14, H * 0.92);
+            ctx.lineTo(cx + W * 0.11, H * 0.56);
+            ctx.lineTo(cx + W * 0.12, H * 0.30);
+            ctx.lineTo(cx + W * 0.16, H * 0.49);
+            ctx.lineTo(cx + W * 0.22, H * 0.48);
+            ctx.lineTo(cx + W * 0.16, H * 0.21);
+            ctx.lineTo(cx + W * 0.04, H * 0.17);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+
+            // Wrist Watch node (Left wrist) + Sonar rings + Contact-Q status halo
+            const wx = cx - W * 0.19;
+            const wy = H * 0.47;
+            const cq = evaluateContactQuality();
+            const cqColor = cq.state === 'VALID' || cq.state === 'VALID_PERFUSION_DROP' ? '#10b981' : (cq.state.includes('UNCERTAIN') ? '#f59e0b' : '#f43f5e');
+
+            if (echoState.enabled) {
+                for (let r = 0; r < 3; r++) {
+                    const phase = ((simTime * 0.65 + r * 0.33) % 1);
+                    const rad = 10 + phase * 95;
+                    ctx.beginPath();
+                    ctx.arc(wx, wy, rad, 0, Math.PI * 2);
+                    ctx.strokeStyle = `rgba(45, 212, 191, ${(1 - phase) * 0.45})`;
+                    ctx.lineWidth = 1.4;
+                    ctx.stroke();
+                }
+            }
+
+            // Watch icon & Contact-Q ring
+            ctx.beginPath();
+            ctx.arc(wx, wy, 9, 0, Math.PI * 2);
+            ctx.fillStyle = '#0f172a';
+            ctx.fill();
+            ctx.lineWidth = 2.2;
+            ctx.strokeStyle = cqColor;
+            ctx.stroke();
+            ctx.fillStyle = cqColor;
+            ctx.font = '700 8px JetBrains Mono';
+            ctx.fillText('CQ:' + cq.state.slice(0, 5), wx - 22, wy - 13);
+
+            // Vascular / CKM mesh interconnects between the 5 organs
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+            ctx.lineWidth = 1.2;
+            const pairs = [['heart','lungs'],['heart','vascular'],['vascular','kidney'],['kidney','limbs'],['heart','kidney']];
+            pairs.forEach(([a, b]) => {
+                ctx.beginPath();
+                ctx.moveTo(ORGAN_META[a].nx * W, ORGAN_META[a].ny * H);
+                ctx.lineTo(ORGAN_META[b].nx * W, ORGAN_META[b].ny * H);
+                ctx.stroke();
+            });
+
+            // Watch-to-Organ telemetry beam
+            const targetOrg = ORGAN_META[activeOrgan];
+            ctx.save();
+            ctx.setLineDash([4, 4]);
+            ctx.strokeStyle = 'rgba(34, 211, 238, 0.65)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(wx, wy);
+            ctx.lineTo(targetOrg.nx * W, targetOrg.ny * H);
+            ctx.stroke();
+            ctx.restore();
+
+            // Draw 5 organ nodes & telemetry callout tags
+            const scen = SCENARIOS[activeScenario];
+            ORGAN_ORDER.forEach((key) => {
+                const m = ORGAN_META[key];
+                const d = scen.organs[key];
+                const ox = m.nx * W;
+                const oy = m.ny * H;
+                const isSel = key === activeOrgan;
+                const pulse = 1 + Math.sin(simTime * 5) * 0.14;
+                const nodeColor = d.status === 'CRITICAL' ? '#f43f5e' : (d.status === 'WARNING' ? '#f59e0b' : '#10b981');
+
+                if (isSel) {
+                    ctx.beginPath();
+                    ctx.arc(ox, oy, 15 * pulse, 0, Math.PI * 2);
+                    ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+
+                ctx.beginPath();
+                ctx.arc(ox, oy, isSel ? 7 : 5.5, 0, Math.PI * 2);
+                ctx.fillStyle = nodeColor;
+                ctx.fill();
+                ctx.strokeStyle = '#020617';
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+
+                // Callout card
+                const boxW = 94, boxH = 30;
+                const bx = m.side === 'left' ? Math.max(6, ox - boxW - 22) : Math.min(W - boxW - 6, ox + 22);
+                const by = Math.max(8, Math.min(H - boxH - 28, oy - 15));
+
+                ctx.strokeStyle = isSel ? 'rgba(34, 211, 238, 0.8)' : 'rgba(71, 85, 105, 0.55)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(ox, oy);
+                ctx.lineTo(m.side === 'left' ? bx + boxW : bx, by + boxH / 2);
+                ctx.stroke();
+
+                ctx.fillStyle = isSel ? 'rgba(14, 116, 144, 0.35)' : 'rgba(15, 23, 42, 0.86)';
+                ctx.fillRect(bx, by, boxW, boxH);
+                ctx.strokeRect(bx, by, boxW, boxH);
+
+                ctx.fillStyle = m.color;
+                ctx.font = '700 8px JetBrains Mono';
+                ctx.fillText(m.label, bx + 5, by + 10);
+                ctx.fillStyle = '#f8fafc';
+                ctx.font = '700 9px JetBrains Mono';
+                ctx.fillText(d.short, bx + 5, by + 20);
+                ctx.fillStyle = '#94a3b8';
+                ctx.font = '500 7.5px JetBrains Mono';
+                ctx.fillText(d.sub, bx + 5, by + 28);
+            });
+
+            // Autonomous IK Crawler (smooth interpolation toward activeOrgan)
+            const cxPos = crawler.x * W;
+            const cyPos = crawler.y * H;
+
+            // Articulated IK legs
+            for (let i = 0; i < ikLegsCount; i++) {
+                const a = (i / ikLegsCount) * Math.PI * 2 + crawler.angle * 0.4;
+                const stride = Math.sin(simTime * 7 + i * 1.4) * 5;
+                const kneeX = cxPos + Math.cos(a) * (15 + stride * 0.4);
+                const kneeY = cyPos + Math.sin(a) * (15 + stride * 0.4);
+                const footX = cxPos + Math.cos(a + 0.15) * (25 + stride);
+                const footY = cyPos + Math.sin(a + 0.15) * (25 + stride);
+
+                ctx.strokeStyle = 'rgba(34, 211, 238, 0.78)';
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.moveTo(cxPos, cyPos);
+                ctx.lineTo(kneeX, kneeY);
+                ctx.lineTo(footX, footY);
+                ctx.stroke();
+
+                ctx.fillStyle = '#67e8f9';
+                ctx.beginPath();
+                ctx.arc(footX, footY, 1.8, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Bio-sensing tendrils
+            for (let t = 0; t < tendrilCount; t++) {
+                const a = (t / tendrilCount) * Math.PI * 2 - simTime * 1.2;
+                const tx = cxPos + Math.cos(a) * 19;
+                const ty = cyPos + Math.sin(a) * 19;
+                ctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(cxPos, cyPos);
+                ctx.quadraticCurveTo(cxPos + Math.cos(a + 0.5) * 12, cyPos + Math.sin(a + 0.5) * 12, tx, ty);
+                ctx.stroke();
+            }
+
+            // Crawler core chassis
+            ctx.beginPath();
+            ctx.arc(cxPos, cyPos, 7.5, 0, Math.PI * 2);
+            ctx.fillStyle = '#083344';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#22d3ee';
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(cxPos, cyPos, 2.8, 0, Math.PI * 2);
+            ctx.fillStyle = '#38bdf8';
+            ctx.fill();
+
+            // Bottom telemetry ribbon
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+            ctx.fillRect(8, H - 24, W - 16, 18);
+            ctx.strokeStyle = 'rgba(51, 65, 85, 0.8)';
+            ctx.strokeRect(8, H - 24, W - 16, 18);
+            ctx.fillStyle = '#7dd3fc';
+            ctx.font = '600 8.5px JetBrains Mono';
+            ctx.fillText(watchState.linkLabel + ' | CRAWLER -> ' + ORGAN_META[activeOrgan].label, 14, H - 12);
+
+            ctx.restore();
+        }
+
+        /***********************************************************************
+         * 6. CANVAS 2: LIVE 60HZ SPAD OPTICAL / PHYSIOLOGICAL WAVEFORM
+         ***********************************************************************/
+        function drawWaveform(canvas) {
+            if (!canvas) return;
+            const rect = canvas.getBoundingClientRect();
+            if (rect.width < 10 || rect.height < 10) return;
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const w = Math.floor(rect.width * dpr);
+            const h = Math.floor(rect.height * dpr);
+            if (canvas.width !== w || canvas.height !== h) {
+                canvas.width = w;
+                canvas.height = h;
+            }
+            const ctx = canvas.getContext('2d');
+            ctx.save();
+            ctx.scale(dpr, dpr);
+            const W = rect.width;
+            const H = rect.height;
+
+            ctx.fillStyle = '#020617';
+            ctx.fillRect(0, 0, W, H);
+
+            // Grid lines
+            ctx.strokeStyle = 'rgba(30, 41, 59, 0.55)';
+            ctx.lineWidth = 1;
+            for (let x = 0; x < W; x += 28) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+            for (let y = 0; y < H; y += 22) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+            const org = SCENARIOS[activeScenario].organs[activeOrgan];
+            const mode = org.waveMode;
+            const color = org.status === 'CRITICAL' ? '#f43f5e' : (org.status === 'WARNING' ? '#f59e0b' : '#22d3ee');
+
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            for (let x = 0; x < W; x += 2) {
+                const t = (x / W) * 10 + simTime * (mode === 'tachy' ? 3.8 : 2.2);
+                let yVal = 0;
+                if (mode === 'tachy') {
+                    const p = t % 1.4;
+                    yVal = (p > 0.25 && p < 0.34) ? -0.9 : (p > 0.34 && p < 0.42 ? 0.45 : Math.sin(t * 4.5) * 0.16);
+                } else if (mode === 'congestion') {
+                    yVal = Math.sin(t * 1.9) * 0.55 + Math.sin(t * 5.2) * 0.18;
+                } else if (mode === 'stiff') {
+                    yVal = Math.sin(t * 2.8) * 0.48 + Math.sin(t * 5.6 + 0.6) * 0.26;
+                } else if (mode === 'dampened') {
+                    yVal = Math.sin(t * 2.2) * 0.22 + Math.sin(t * 6.5) * 0.06;
+                } else {
+                    yVal = Math.sin(t * 2.5) * 0.5 + Math.sin(t * 5.0 - 0.7) * 0.2;
+                }
+                const py = H * 0.54 + yVal * (H * 0.34);
+                if (x === 0) ctx.moveTo(x, py); else ctx.lineTo(x, py);
+            }
+            ctx.stroke();
+
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '600 8.5px JetBrains Mono';
+            ctx.fillText(`SPAD OPTICAL STREAM // ${ORGAN_META[activeOrgan].label} (${org.status})`, 8, 13);
+            ctx.restore();
+        }
+
+        /***********************************************************************
+         * 7. CANVAS 3: KNEEL-130 GDSII DIE LAYOUT (INLINE + MODAL)
+         ***********************************************************************/
+        function drawKneelDieCanvas(canvas) {
+            if (!canvas) return;
+            const rect = canvas.getBoundingClientRect();
+            if (rect.width < 10 || rect.height < 10) return;
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const w = Math.floor(rect.width * dpr);
+            const h = Math.floor(rect.height * dpr);
+            if (canvas.width !== w || canvas.height !== h) {
+                canvas.width = w;
+                canvas.height = h;
+            }
+            const ctx = canvas.getContext('2d');
+            ctx.save();
+            ctx.scale(dpr, dpr);
+            const W = rect.width;
+            const H = rect.height;
+            const isLarge = W >= 480;
+
+            ctx.fillStyle = '#020617';
+            ctx.fillRect(0, 0, W, H);
+
+            const pad = isLarge ? 14 : 9;
+            ctx.strokeStyle = kneelState.burstTimer > 0 ? '#38bdf8' : 'rgba(56, 189, 248, 0.45)';
+            ctx.lineWidth = isLarge ? 2.2 : 1.6;
+            ctx.strokeRect(pad, pad, W - pad * 2, H - pad * 2);
+
+            ctx.fillStyle = '#475569';
+            for (let i = 0; i < 12; i++) {
+                const px = pad + 12 + (i / 11) * (W - pad * 2 - 24);
+                ctx.fillRect(px - 2, pad - 3, 4, 6);
+                ctx.fillRect(px - 2, H - pad - 3, 4, 6);
+            }
+
+            const titlePx = isLarge ? 11.5 : 7.2;
+            const powerPx = isLarge ? 9.5 : 6.2;
+            const tagPx = isLarge ? 8 : 5.4;
+
+            KNEEL_BLOCKS.forEach((b) => {
+                const bx = b.x * W;
+                const by = b.y * H;
+                const bw = b.w * W;
+                const bh = b.h * H;
+                const isSel = b.id === kneelState.selectedId;
+
+                ctx.fillStyle = isSel ? b.color + '44' : b.color + '20';
+                ctx.fillRect(bx, by, bw, bh);
+                ctx.strokeStyle = isSel ? '#ffffff' : b.color;
+                ctx.lineWidth = isSel ? 2.2 : 1.2;
+                ctx.strokeRect(bx, by, bw, bh);
+
+                if (b.id === 'dco' && kneelState.layers.tm2) {
+                    const icx = bx + bw * (bw >= 115 ? 0.42 : 0.50);
+                    const icy = by + bh * 0.56;
+                    const ir1 = Math.min(bw, bh) * 0.27;
+                    const ir2 = ir1 * 0.78;
+
+                    ctx.save();
+                    ctx.setLineDash([3, 2]);
+                    ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)';
+                    ctx.lineWidth = 0.9;
+                    ctx.strokeRect(icx - ir1 * 1.18, icy - ir1 * 1.18, ir1 * 2.36, ir1 * 2.36);
+                    ctx.restore();
+
+                    [ir1, ir2].forEach((ir, ti) => {
+                        ctx.strokeStyle = ti === 0 ? '#fbbf24' : '#f59e0b';
+                        ctx.lineWidth = isLarge ? (ti === 0 ? 2.4 : 1.8) : 1.3;
+                        ctx.beginPath();
+                        for (let k = 0; k < 8; k++) {
+                            const ang = (k / 8) * Math.PI * 2 + Math.PI / 8;
+                            const ix = icx + Math.cos(ang) * ir;
+                            const iy = icy + Math.sin(ang) * ir;
+                            if (k === 0) ctx.moveTo(ix, iy); else ctx.lineTo(ix, iy);
+                        }
+                        ctx.closePath();
+                        ctx.stroke();
+                    });
+
+                    const stubY0 = icy + ir1 * 0.92;
+                    const stubY1 = Math.min(by + bh - 4, icy + ir1 * 1.24);
+                    ctx.strokeStyle = '#38bdf8';
+                    ctx.lineWidth = isLarge ? 1.6 : 1.0;
+                    [-ir1 * 0.26, 0, ir1 * 0.26].forEach((dx) => {
+                        ctx.beginPath();
+                        ctx.moveTo(icx + dx, stubY0);
+                        ctx.lineTo(icx + dx, stubY1);
+                        ctx.stroke();
+                    });
+                    ctx.fillStyle = '#38bdf8';
+                    ctx.fillRect(icx - ir1 * 0.42, stubY1 - 1, ir1 * 0.84, isLarge ? 3 : 1.8);
+
+                    if (bw >= 115 && kneelState.layers.mim) {
+                        const mx = icx + ir1 * 1.34;
+                        const mw = Math.max(12, bx + bw - mx - (isLarge ? 14 : 6));
+                        const mh = ir1 * 1.85;
+                        const my = icy - mh * 0.50;
+                        if (mw >= 10) {
+                            ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+                            ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+                            ctx.lineWidth = 0.9;
+                            ctx.fillRect(mx, my, mw, mh);
+                            ctx.strokeRect(mx, my, mw, mh);
+                            const rows = 4;
+                            const rh = (mh - 6) / rows;
+                            for (let r = 0; r < rows; r++) {
+                                const frac = 0.28 + (r / 3) * 0.62;
+                                ctx.fillStyle = 'rgba(125, 211, 252, 0.45)';
+                                ctx.fillRect(mx + 2, my + 2 + r * rh, (mw - 4) * frac, Math.max(1.5, rh - 1.5));
+                            }
+                            if (isLarge) {
+                                ctx.fillStyle = '#7dd3fc';
+                                ctx.font = '600 7.5px JetBrains Mono';
+                                ctx.fillText('cap_cmim', mx + 2, my - 4);
+                                ctx.fillText('2609\u00b5m\u00b2', mx + 2, my + mh + 9);
+                            }
+                        }
+                    }
+
+                    if (bw >= 95) {
+                        const pillW = isLarge ? 74 : 44;
+                        const pillH = isLarge ? 15 : 10;
+                        const px = bx + bw - pillW - 4;
+                        const py = by + 3;
+                        ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
+                        ctx.strokeStyle = '#fbbf24';
+                        ctx.lineWidth = 0.9;
+                        ctx.fillRect(px, py, pillW, pillH);
+                        ctx.strokeRect(px, py, pillW, pillH);
+                        ctx.fillStyle = '#fde68a';
+                        ctx.font = `700 ${isLarge ? 8 : 5.2}px JetBrains Mono`;
+                        ctx.fillText('A-08: OPEN', px + (isLarge ? 8 : 4), py + (isLarge ? 10.5 : 7.2));
+                    }
+                }
+
+                const ty1 = by + Math.min(isLarge ? 14 : 9.5, bh * 0.42);
+                const ty2 = by + Math.min(isLarge ? 26 : 17.5, bh * 0.80);
+                ctx.fillStyle = '#f8fafc';
+                ctx.font = `700 ${titlePx}px JetBrains Mono`;
+                ctx.fillText(b.name, bx + 4, ty1);
+                ctx.fillStyle = b.id === 'dco' ? '#fda4af' : '#cbd5e1';
+                ctx.font = `500 ${powerPx}px JetBrains Mono`;
+                ctx.fillText(b.power, bx + 4, ty2);
+
+                if (b.id !== 'dco' && b.badge && bw >= (isLarge ? 88 : 58) && bh >= (isLarge ? 28 : 20)) {
+                    ctx.fillStyle = b.badge === 'VH OK' ? '#34d399' : (b.badge === 'BEHAV' ? '#fbbf24' : (b.badge === 'M3 PREP' ? '#fcd34d' : '#64748b'));
+                    ctx.font = `700 ${tagPx}px JetBrains Mono`;
+                    const tw = ctx.measureText(b.badge).width;
+                    ctx.fillText(b.badge, bx + bw - tw - 4, ty1);
+                }
+            });
+
+            if (isLarge) {
+                ctx.save();
+                ctx.setLineDash([4, 3]);
+                ctx.strokeStyle = 'rgba(244, 63, 94, 0.55)';
+                ctx.lineWidth = 1.2;
+                ctx.beginPath();
+                ctx.moveTo(0.58 * W, 0.455 * H);
+                ctx.lineTo(0.89 * W, 0.455 * H);
+                ctx.stroke();
+                ctx.restore();
+                ctx.fillStyle = '#fda4af';
+                ctx.font = '600 7.5px JetBrains Mono';
+                ctx.fillText('KEEP-OUT / GUARD RING (PA\u2192DCO PULLING)', 0.59 * W, 0.452 * H);
+            }
+
+            if (kneelState.p1FacingPins) {
+                ctx.strokeStyle = '#10b981';
+                ctx.lineWidth = 1.5;
+                ctx.setLineDash([3, 2]);
+                ctx.beginPath();
+                ctx.moveTo(0.34 * W, 0.50 * H);
+                ctx.lineTo(0.37 * W, 0.50 * H);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+
+            if (kneelState.burstTimer > 0) {
+                const pa = KNEEL_BLOCKS.find(b => b.id === 'pa');
+                ctx.beginPath();
+                ctx.arc((pa.x + pa.w * 0.5) * W, (pa.y + pa.h * 0.5) * H, 18 + (1 - kneelState.burstTimer) * 26, 0, Math.PI * 2);
+                ctx.strokeStyle = `rgba(232, 121, 249, ${kneelState.burstTimer})`;
+                ctx.lineWidth = 2.5;
+                ctx.stroke();
+            }
+
+            ctx.fillStyle = '#fbbf24';
+            ctx.font = `600 ${isLarge ? 8.5 : 5.9}px JetBrains Mono`;
+            const note = isLarge
+                ? 'CONCEPT FLOORPLAN \u2022 RUN #9\u2013#12 SYNCED \u2022 A-08: OPEN (PALACE PROV + PSP103 PVT; RUN #13 PAD14 PENDING) \u2022 NOT TAPE-OUT READY'
+                : 'RUN #9\u2013#12 SYNC \u2022 A-08: OPEN (PALACE PROV) \u2022 NOT TAPE-OUT READY';
+            ctx.textAlign = 'center';
+            ctx.fillText(note, W * 0.5, H - pad - (isLarge ? 5 : 3));
+            ctx.textAlign = 'left';
+
+            ctx.restore();
+        }
+
+        /***********************************************************************
+         * 8. UI RENDERERS (TELEMETRY + ALL 10 ORCHESTRATOR TABS)
+         ***********************************************************************/
+        function renderTelemetryColumn() {
+            const scen = SCENARIOS[activeScenario];
+            const org = scen.organs[activeOrgan];
+            const meta = ORGAN_META[activeOrgan];
+
+            document.getElementById('activeOrganSubtitle').textContent = `Inspecting ${meta.label} • ${scen.name}`;
+            const zBadge = document.getElementById('organZBadge');
+            zBadge.textContent = `Z ${org.z} • ${org.status}`;
+            zBadge.className = 'px-2 py-0.5 rounded-lg text-[9.5px] font-mono font-bold border ' +
+                (org.status === 'CRITICAL' ? 'bg-rose-500/20 text-rose-300 border-rose-400/40'
+                    : (org.status === 'WARNING' ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+                        : 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'));
+
+            document.getElementById('organMetricsGrid').innerHTML = org.metrics.map(m => {
+                const barCls = m.sev === 'crit' ? 'bg-rose-500' : (m.sev === 'warn' ? 'bg-amber-400' : 'bg-emerald-400');
+                const txtCls = m.sev === 'crit' ? 'text-rose-300' : (m.sev === 'warn' ? 'text-amber-300' : 'text-emerald-300');
+                return `
+                <div class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 space-y-1.5">
+                    <div class="flex justify-between text-[9.5px] font-mono">
+                        <span class="text-slate-400">${m.k}</span>
+                        <span class="text-slate-500">REF ${m.ref}</span>
+                    </div>
+                    <div class="flex items-baseline justify-between">
+                        <strong class="text-sm font-mono text-white">${m.v}</strong>
+                        <span class="text-[8.5px] font-mono uppercase font-bold ${txtCls}">${m.sev}</span>
+                    </div>
+                    <div class="w-full h-1.5 rounded-full bg-slate-900 overflow-hidden">
+                        <div class="h-full ${barCls}" style="width:${m.pct}%"></div>
+                    </div>
+                </div>`;
+            }).join('');
+
+            document.getElementById('mechanoNote').innerHTML =
+                `<span class="font-mono text-[9.5px] font-bold text-cyan-300 uppercase">Mechanobiology &amp; Provenance:</span> ${org.note}`;
+
+            document.getElementById('organMatrixGrid').innerHTML = ORGAN_ORDER.map(key => {
+                const d = scen.organs[key];
+                const isSel = key === activeOrgan;
+                const dot = d.status === 'CRITICAL' ? 'bg-rose-500' : (d.status === 'WARNING' ? 'bg-amber-400' : 'bg-emerald-400');
+                return `
+                <button onclick="selectOrgan('${key}')" class="p-2 rounded-xl text-left border cursor-pointer transition ${isSel ? 'bg-cyan-500/20 border-cyan-400 text-white' : 'bg-slate-950/90 border-slate-800 text-slate-300 hover:border-slate-600'}">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[8.5px] font-mono font-bold uppercase truncate">${ORGAN_META[key].label}</span>
+                        <span class="w-2 h-2 rounded-full shrink-0 ${dot}"></span>
+                    </div>
+                    <div class="text-[10px] font-mono font-bold mt-1 truncate">${d.short}</div>
+                </button>`;
+            }).join('');
+
+            document.getElementById('patrolBreadcrumbs').innerHTML = ORGAN_ORDER.map(key => `
+                <button onclick="selectOrgan('${key}')" class="px-2 py-0.5 rounded text-[8.5px] font-mono uppercase border cursor-pointer ${key === activeOrgan ? 'bg-cyan-500/25 text-cyan-100 border-cyan-400 font-bold' : 'bg-slate-900 text-slate-400 border-slate-800'}">${ORGAN_META[key].label}</button>
+            `).join('');
+
+            // Update H+6h Risk Gate header
+            const risk = getEffectiveRisk();
+            const locked = risk >= 70;
+            const riskEl = document.getElementById('riskPercentVal');
+            riskEl.textContent = risk + '%';
+            riskEl.className = 'text-base font-mono font-extrabold ' + (locked ? 'text-rose-400' : (risk >= 45 ? 'text-amber-300' : 'text-emerald-300'));
+            document.getElementById('riskProgressBar').style.width = risk + '%';
+            const sumEl = document.getElementById('riskSummaryLine');
+            sumEl.textContent = locked
+                ? 'ACUTE H+6h GATE LOCKED: Unsupervised 12-wk rehab blocked pending stabilization.'
+                : 'H+6h GATE CLEARED: Patient eligible for clinician-approved 12-wk KIT-CWM coaching.';
+            sumEl.className = 'text-[10px] font-mono ' + (locked ? 'text-rose-300' : 'text-emerald-300');
+        }
+
+        function renderMedGemma() {
+            const scen = SCENARIOS[activeScenario];
+            const cq = evaluateContactQuality();
+            const wm = computeWatchMetrics();
+            const presets = {
+                cxr:  { label: 'CXR (Congestion)', title: 'Synthetic AP CXR (Congestion)', finding: 'Enlarged cardiomediastinal silhouette with hazy bilateral basilar opacities and possible peripheral Kerley-B lines.' },
+                derm: { label: 'Limb Derm (Edema)', title: 'Synthetic Pretibial Skin / Edema', finding: 'Dependent bilateral pitting edema (+3) with taut skin sheen; no focal necrotic eschar.' },
+                ecg:  { label: 'ECG Strip (Tachy)', title: 'Synthetic Lead-II Rhythm Strip', finding: 'Sinus tachycardia at 108 bpm with mild ST-T flattening; correlate with serum K+ and troponin.' }
+            };
+            const p = presets[medGemmaState.preset];
+
+            const outHtml = medGemmaState.lastOutput
+                ? medGemmaState.lastOutput
+                : `<div class="space-y-1.5">
+                    <div class="text-slate-300">Organized <strong>${scen.name}</strong> intake combining clinical text, <strong>${medGemmaState.uploadedName || p.title}</strong>, and 5-organ SENTINEL-IK telemetry (Risk ${getEffectiveRisk()}%).</div>
+                    <div class="p-2 rounded-lg bg-slate-900 border border-sky-500/30 text-sky-200"><strong class="font-mono text-[9px] uppercase">Vision Finding:</strong> ${p.finding}</div>
+                    <div class="text-[9.5px] font-mono text-slate-400">CKD-EPI: ${scen.organs.kidney.short} | NEWS2: ${wm.news2} | Contact-Q: ${cq.state}</div>
+                   </div>`;
+
+            document.getElementById('viewMedGemma').innerHTML = `
+                <div class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2 text-[10px]">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="font-mono font-bold text-cyan-300 uppercase">MedGemma 2 // Multimodal Agent</span>
+                        <span class="text-[8.5px] font-mono text-slate-400">${medGemmaState.pingStatus}</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1 font-mono text-[9px]">
+                        ${[['offline','Browser Offline'],['local','Local / Colab T4'],['cli','CLI Info']].map(([k,lbl]) => `
+                            <button onclick="setMedGemmaMode('${k}')" class="py-1 rounded border cursor-pointer ${medGemmaState.mode === k ? 'bg-cyan-500/25 text-white border-cyan-400 font-bold' : 'bg-slate-900 text-slate-400 border-slate-800'}">${lbl}</button>
+                        `).join('')}
+                    </div>
+                    ${medGemmaState.mode === 'local' ? `
+                    <div class="space-y-1.5 pt-1">
+                        <div class="flex gap-1">
+                            <input id="mgUrlInput" value="${medGemmaState.endpointUrl}" onchange="updateMgUrl(this.value)" class="flex-1 px-2 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-[9px] text-cyan-200" />
+                            <button onclick="pingMedGemma()" class="px-2.5 py-1 rounded bg-slate-800 border border-cyan-400/50 font-mono text-[9px] font-bold text-cyan-200 cursor-pointer">Ping</button>
+                        </div>
+                        <button onclick="downloadLocalHtml()" class="w-full py-1 rounded bg-amber-400/20 border border-amber-400/50 text-amber-200 font-mono text-[9px] font-bold cursor-pointer">Download sentinel-ik-local.html (Direct Chrome Mode)</button>
+                    </div>` : ''}
+                    ${medGemmaState.mode === 'cli' ? `
+                    <div class="p-2 rounded bg-slate-900 border border-slate-800 font-mono text-[8.5px] text-emerald-300">
+                        litert-lm serve --from-huggingface-repo=litert-community/medgemma-2-e4b-it-litert-lm --port=8080
+                    </div>` : ''}
+                </div>
+
+                <div class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2 text-[10px]">
+                    <div class="flex items-center justify-between">
+                        <span class="font-mono font-bold text-sky-300 uppercase">1. Multimodal Input (Image + Text)</span>
+                        <label class="px-2 py-0.5 rounded bg-slate-900 border border-cyan-400/50 text-cyan-200 font-mono text-[9px] cursor-pointer hover:bg-cyan-500/20">
+                            Upload Image
+                            <input type="file" accept="image/*" class="hidden" onchange="handleMedGemmaUpload(event)">
+                        </label>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1 font-mono text-[8.5px]">
+                        ${Object.entries(presets).map(([k,v]) => `
+                            <button onclick="setMedGemmaPreset('${k}')" class="py-1 px-1 rounded border truncate cursor-pointer ${medGemmaState.preset === k && !medGemmaState.uploadedDataUrl ? 'bg-sky-500/25 text-white border-sky-400' : 'bg-slate-900 text-slate-400 border-slate-800'}">${v.label}</button>
+                        `).join('')}
+                    </div>
+                    ${medGemmaState.uploadedDataUrl ? `<img src="${medGemmaState.uploadedDataUrl}" class="w-full max-h-28 object-contain rounded-lg border border-slate-700 bg-black" alt="Uploaded medical image">` : ''}
+                    <textarea id="mgNoteBox" onchange="medGemmaState.noteText=this.value" class="w-full h-20 p-2 rounded-lg bg-slate-900 border border-slate-700 text-[10px] text-slate-100">${medGemmaState.noteText}</textarea>
+                    <button onclick="runMedGemmaOrganize()" ${medGemmaState.running ? 'disabled' : ''} class="w-full py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-mono font-extrabold text-[10px] uppercase cursor-pointer">
+                        ${medGemmaState.running ? 'RUNNING MEDGEMMA 2...' : 'ORGANIZE OBSERVATIONS (TEXT + IMAGE)'}
+                    </button>
+                </div>
+
+                <div class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 space-y-1.5 text-[10px]">
+                    <div class="flex justify-between font-mono text-[9px]">
+                        <span class="text-emerald-300 font-bold uppercase">2. Organized Observations</span>
+                        <span class="text-slate-500">${medGemmaState.lastLatencyMs} ms</span>
+                    </div>
+                    ${outHtml}
+                    <div class="p-1.5 rounded bg-rose-500/10 border border-rose-500/30 text-[9px] text-rose-200">
+                        HAI-DEF Notice: Preliminary organizational aid only; clinician verification mandatory.
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderEchoMesh() {
+            const sc = ECHOMESH_SCENARIOS[echoState.scenarioKey];
+            const mult = echoState.estimator === 'A' ? 1.55 : (echoState.estimator === 'B' ? 1.2 : 1.0);
+            const noiseAdd = echoState.multipathNoise ? 0.9 : 0;
+            const mpjpe = (sc.mpjpe * mult + noiseAdd).toFixed(1);
+            const rotErr = (sc.rotErr * mult + noiseAdd * 1.6).toFixed(1);
+            document.getElementById('viewEchoMesh').innerHTML = `
+                <div class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2 text-[10px]">
+                    <div class="flex items-center justify-between">
+                        <span class="font-mono font-bold text-teal-300 uppercase">EchoMesh Acoustic-IMU Sonar (SIK-EM-001)</span>
+                        <span class="px-1.5 py-0.5 rounded bg-teal-500/20 text-teal-200 border border-teal-400/40 font-mono text-[8.5px]">${sc.mode}</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1 font-mono text-[8.5px]">
+                        ${Object.entries(ECHOMESH_SCENARIOS).map(([k,v]) => `
+                            <button onclick="setEchoScenario('${k}')" class="py-1 px-1 rounded border truncate cursor-pointer ${echoState.scenarioKey === k ? 'bg-teal-500/25 text-white border-teal-400 font-bold' : 'bg-slate-900 text-slate-400 border-slate-800'}">${v.short}</button>
+                        `).join('')}
+                    </div>
+                    <div class="grid grid-cols-3 gap-1.5 font-mono">
+                        <div class="p-2 rounded bg-slate-900 border border-slate-800"><div class="text-[8px] text-slate-400">MPJPE</div><strong class="text-xs text-teal-300">${mpjpe} cm</strong></div>
+                        <div class="p-2 rounded bg-slate-900 border border-slate-800"><div class="text-[8px] text-slate-400">ROT ERR</div><strong class="text-xs text-sky-300">${rotErr}°</strong></div>
+                        <div class="p-2 rounded bg-slate-900 border border-slate-800"><div class="text-[8px] text-slate-400">SYMMETRY</div><strong class="text-xs text-emerald-300">${sc.symmetry}%</strong></div>
+                    </div>
+                    <div class="flex gap-1 font-mono text-[8.5px]">
+                        ${[['A','IMU Only'],['B','Acoustic+IMU'],['C','EchoMesh GNN']].map(([k,lbl]) => `
+                            <button onclick="setEchoEstimator('${k}')" class="flex-1 py-1 rounded border cursor-pointer ${echoState.estimator === k ? 'bg-cyan-500/25 text-white border-cyan-400' : 'bg-slate-900 text-slate-400 border-slate-800'}">${lbl}</button>
+                        `).join('')}
+                    </div>
+                    <div class="p-2 rounded bg-slate-900 border border-slate-800 text-slate-300 leading-relaxed">
+                        <strong class="text-teal-300">Observation:</strong> ${sc.obs} <span class="text-amber-300">${sc.riskNote}</span>
+                    </div>
+                </div>`;
+        }
+
+        function renderWatchDemo() {
+            const wm = computeWatchMetrics();
+            const screens = {
+                chair: { title: '30s Chair Stand', val: `${wm.chairToday} reps`, sub: `Usual: ${wm.chairUsual} reps`, org: 'limbs', lbl: 'WATCH -> LIMBS (30s CHAIR STAND)' },
+                cri:   { title: 'Compensatory Reserve', val: `${wm.cri}%`, sub: 'Threshold < 60%', org: 'vascular', lbl: 'WATCH -> VASCULAR (CRI MONITOR)' },
+                laser: { title: 'Laser Doppler Flux', val: `${wm.fluxToday} PU`, sub: `CRT ${wm.crtToday}s`, org: 'kidney', lbl: 'WATCH -> KIDNEY/CKM (MICROVASC)' },
+                func:  { title: 'NEWS2 Escalation', val: `Score ${wm.news2}`, sub: wm.news2 >= 5 ? 'Urgent Review' : 'Routine', org: 'heart', lbl: 'WATCH -> HEART (NEWS2 SCORE)' },
+                echo:  { title: 'EchoMesh Sonar', val: echoState.enabled ? 'ACTIVE' : 'PAUSED', sub: '12 mW 18-23 kHz', org: 'limbs', lbl: 'WATCH -> LIMBS (ECHOMESH SONAR)' }
+            };
+            const cur = screens[watchState.screen];
+            document.getElementById('viewWatchDemo').innerHTML = `
+                <div class="p-3 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2.5 text-[10px]">
+                    <div class="flex items-center justify-between font-mono">
+                        <span class="font-bold text-sky-300 uppercase">SENTINEL Watch Build 11-27</span>
+                        <span class="text-[8.5px] text-emerald-300">BLE + SPAD + Sonar</span>
+                    </div>
+                    <div class="mx-auto w-44 h-44 rounded-full border-4 border-slate-700 bg-slate-900 flex flex-col items-center justify-center text-center p-3 shadow-inner">
+                        <span class="text-[8.5px] font-mono uppercase text-cyan-300">${cur.title}</span>
+                        <strong class="text-2xl font-mono text-white my-1">${cur.val}</strong>
+                        <span class="text-[9px] font-mono text-slate-400">${cur.sub}</span>
+                    </div>
+                    <div class="grid grid-cols-5 gap-1 font-mono text-[8px]">
+                        ${Object.entries(screens).map(([k,v]) => `
+                            <button onclick="setWatchScreen('${k}','${v.org}','${v.lbl}')" class="py-1 rounded border cursor-pointer ${watchState.screen === k ? 'bg-sky-500/25 text-white border-sky-400 font-bold' : 'bg-slate-900 text-slate-400 border-slate-800'}">${k.toUpperCase()}</button>
+                        `).join('')}
+                    </div>
+                </div>`;
+        }
+
+        function renderContactQ() {
+            const ev = evaluateContactQuality();
+            document.getElementById('viewContactQ').innerHTML = `
+                <div class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2 text-[10px]">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="font-mono font-bold text-orange-300 uppercase">Watch-Skin Contact-Q Gate</span>
+                        <span class="px-1.5 py-0.5 rounded font-mono text-[8.5px] font-bold border ${ev.badgeCls}">${ev.state}</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1 font-mono text-[8px]">
+                        ${Object.entries(CONTACT_CONFIGS).map(([k,v]) => `
+                            <button onclick="setContactConfig('${k}')" class="py-1 px-1 rounded border truncate cursor-pointer ${contactQState.configKey === k ? 'bg-orange-500/25 text-white border-orange-400 font-bold' : 'bg-slate-900 text-slate-400 border-slate-800'}">${v.short}</button>
+                        `).join('')}
+                    </div>
+                    <div class="grid grid-cols-4 gap-1 font-mono text-[8px]">
+                        ${Object.entries(CONTACT_TEST_CASES).map(([k,v]) => `
+                            <button onclick="setContactCase('${k}')" class="py-1 px-1 rounded border truncate cursor-pointer ${contactQState.testCaseKey === k ? 'bg-sky-500/25 text-white border-sky-400' : 'bg-slate-900 text-slate-400 border-slate-800'}">${v.short}</button>
+                        `).join('')}
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 font-mono text-[8.5px]">
+                        <label class="block">Phantom Pulse: <strong>${contactQState.phantomPulsePct}%</strong>
+                            <input type="range" min="40" max="100" value="${contactQState.phantomPulsePct}" oninput="updateCqParam('phantomPulsePct',+this.value)" class="w-full accent-sky-400">
+                        </label>
+                        <label class="block">Local Force: <strong>${contactQState.localForceN.toFixed(2)} N</strong>
+                            <input type="range" min="0.1" max="3.0" step="0.05" value="${contactQState.localForceN}" oninput="updateCqParam('localForceN',+this.value)" class="w-full accent-orange-400">
+                        </label>
+                        <label class="block">Wrist Bend: <strong>${contactQState.wristBendDeg}°</strong>
+                            <input type="range" min="0" max="45" value="${contactQState.wristBendDeg}" oninput="updateCqParam('wristBendDeg',+this.value)" class="w-full accent-amber-400">
+                        </label>
+                        <label class="block">Temp Delta: <strong>+${contactQState.tempDeltaC.toFixed(1)} °C</strong>
+                            <input type="range" min="0" max="5.0" step="0.1" value="${contactQState.tempDeltaC}" oninput="updateCqParam('tempDeltaC',+this.value)" class="w-full accent-rose-400">
+                        </label>
+                    </div>
+                    <div class="p-2 rounded bg-slate-900 border border-slate-800 space-y-1">
+                        <div class="text-slate-200">${ev.reason}</div>
+                        <div class="font-mono text-[8.5px] text-cyan-300 font-bold">ACTION: ${ev.agentAction}</div>
+                        <div class="font-mono text-[8px] text-slate-400">Observed PPG: ${ev.observedPpgPct}% | [110] Bend: ${ev.decoupledBend}% | [100] Ref: ${ev.drRef100}% | False-Accept: ${ev.cfg.falseAcceptRate}</div>
+                    </div>
+                </div>`;
+        }
+
+        function renderKneelDie() {
+            const blk = KNEEL_BLOCKS.find(b => b.id === kneelState.selectedId) || KNEEL_BLOCKS[6];
+            const gates = getKneelGates();
+            const passed = gates.filter(g => g.pass).length;
+            const ready = passed === gates.length;
+
+            document.getElementById('viewKneelDie').innerHTML = `
+                <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2 text-[10px]">
+                    <div class="flex items-center justify-between gap-1">
+                        <div>
+                            <span class="font-mono font-bold text-sky-300 uppercase">KNEEL-130 // IHP SG13G2 Die</span>
+                            <div class="text-[8.5px] font-mono text-slate-400">Sync Rev #${kneelState.syncRev} (${kneelState.lastSyncSource}) &bull; ${kneelState.txState}</div>
+                        </div>
+                        <button onclick="toggleKneelFullscreen(true)" class="px-2 py-1 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 font-mono text-[8.5px] font-bold cursor-pointer">Full Screen</button>
+                    </div>
+
+                    <div class="w-full h-[185px] rounded-xl overflow-hidden bg-slate-950 border border-slate-800">
+                        <canvas id="kneelCanvas"></canvas>
+                    </div>
+
+                    <div class="p-2 rounded-lg bg-amber-500/10 border border-amber-400/40 font-mono text-[7.8px] space-y-0.5 text-amber-100">
+                        <div class="flex justify-between gap-1">
+                            <strong class="text-amber-300">LIVE CI SYNC (RUN #9&ndash;#12)</strong>
+                            <span class="text-rose-300 font-bold">A-08: OPEN</span>
+                        </div>
+                        <div class="text-slate-200">${KNEEL_CI_EVIDENCE.emLine}</div>
+                        <div class="text-slate-300">${KNEEL_CI_EVIDENCE.dcoLine}</div>
+                        <div class="text-teal-200">${KNEEL_CI_EVIDENCE.oeLine}</div>
+                    </div>
+
+                    <div class="flex flex-wrap gap-1 font-mono text-[8px]">
+                        <button onclick="triggerKneelTxBurst()" class="px-2 py-1 rounded bg-fuchsia-500/25 text-fuchsia-200 border border-fuchsia-400/50 font-bold cursor-pointer">TX 3-Ch Burst (${kneelState.burstCount})</button>
+                        <button onclick="toggleKneelOptSync()" class="px-2 py-1 rounded border cursor-pointer ${kneelState.optSync ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50' : 'bg-rose-500/20 text-rose-200 border-rose-400/50'}">OPT_SYNC: ${kneelState.optSync ? 'ON' : 'OFF'}</button>
+                        <button onclick="toggleKneelP1Pins()" class="px-2 py-1 rounded border cursor-pointer ${kneelState.p1FacingPins ? 'bg-sky-500/20 text-sky-200 border-sky-400/50' : 'bg-slate-900 text-slate-400 border-slate-700'}">P1 438-Pin: ${kneelState.p1FacingPins ? 'ON' : 'OFF'}</button>
+                    </div>
+
+                    <div class="p-2 rounded-lg bg-slate-900 border border-slate-800 space-y-0.5 text-[9px]">
+                        <div class="flex justify-between font-mono gap-1">
+                            <strong class="text-sky-300">${blk.name}</strong>
+                            <span class="text-emerald-300">${blk.power}</span>
+                        </div>
+                        <div class="text-slate-300">${blk.spec}</div>
+                        <div class="text-slate-400 font-mono text-[8px]">${blk.eda}</div>
+                    </div>
+
+                    <div class="grid grid-cols-5 gap-1 font-mono text-[7.5px]">
+                        ${[['chair','Chair\u2192Limb'],['cri','CRI\u2192Vasc'],['laser','Laser\u2192CKM'],['func','N2\u2192Heart'],['echo','Sonar\u2192EM']].map(([k,lbl]) => `
+                            <button onclick="triggerKneelFromWatchSensor('${k}')" class="py-1 rounded border bg-slate-900 text-sky-200 border-slate-700 hover:border-sky-400 cursor-pointer truncate">${lbl}</button>
+                        `).join('')}
+                    </div>
+
+                    <div class="p-2 rounded-xl bg-indigo-500/10 border border-indigo-400/45 space-y-1.5 font-mono text-[8px]">
+                        <div class="flex items-center justify-between gap-1">
+                            <span class="text-indigo-200 font-bold uppercase">SiLabs Virtual Hardware // Renode&trade;</span>
+                            <span class="px-1.5 py-0.5 rounded text-[7.5px] font-bold ${kneelState.vhStatus === 'PASS' ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400' : (kneelState.vhStatus === 'BUG_FOUND' ? 'bg-amber-500/25 text-amber-200 border-amber-400' : 'bg-slate-900 text-indigo-200 border border-indigo-400/40')}">${kneelState.vhStatus}</span>
+                        </div>
+                        <div class="grid grid-cols-3 gap-1">
+                            ${[['efr32xg24','EFR32xG24 (S2)'],['efr32xg26','EFR32xG26 (S2)'],['sixg301','SiXG301 (S3)']].map(([k,lbl]) => `
+                                <button onclick="setKneelVhTarget('${k}')" class="py-0.5 px-1 rounded border truncate cursor-pointer ${kneelState.vhTarget === k ? 'bg-indigo-500/30 text-white border-indigo-300 font-bold' : 'bg-slate-900 text-slate-400 border-slate-800'}">${lbl}</button>
+                            `).join('')}
+                        </div>
+                        <div class="flex flex-wrap items-center justify-between gap-1">
+                            <div class="flex gap-1">
+                                <button onclick="setKneelVhRtos('zephyr')" class="px-1.5 py-0.5 rounded border cursor-pointer ${kneelState.vhRtos === 'zephyr' ? 'bg-sky-500/25 text-sky-100 border-sky-400' : 'bg-slate-900 text-slate-400 border-slate-800'}">Zephyr RTOS</button>
+                                <button onclick="setKneelVhRtos('simplicity')" class="px-1.5 py-0.5 rounded border cursor-pointer ${kneelState.vhRtos === 'simplicity' ? 'bg-sky-500/25 text-sky-100 border-sky-400' : 'bg-slate-900 text-slate-400 border-slate-800'}">Simplicity SDK</button>
+                            </div>
+                            <div class="flex items-center gap-1">
+                                <span class="text-slate-400">Nodes:</span>
+                                ${[2, 8, 32].map(n => `
+                                    <button onclick="setKneelVhNodes(${n})" class="px-1.5 py-0.5 rounded border cursor-pointer ${kneelState.vhNodes === n ? 'bg-cyan-500/25 text-cyan-100 border-cyan-400 font-bold' : 'bg-slate-900 text-slate-400 border-slate-800'}">${n}</button>
+                                `).join('')}
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-1">
+                            <button onclick="runKneelRenodeBoot()" class="py-1 rounded-lg bg-indigo-400 text-slate-950 font-extrabold uppercase cursor-pointer hover:bg-indigo-300">Boot Virtual Board</button>
+                            <button onclick="runSimplicityAiDebug()" class="py-1 rounded-lg bg-slate-900 text-cyan-200 border border-cyan-400/50 font-bold uppercase cursor-pointer hover:bg-cyan-500/20">Simplicity AI Debug</button>
+                        </div>
+                        <div class="p-1.5 rounded bg-slate-950/90 border border-slate-800 text-[8px] text-slate-300 leading-snug">${kneelState.vhLog}</div>
+                    </div>
+
+                    <div class="p-2 rounded-lg bg-slate-900 border border-slate-800 space-y-1 font-mono text-[8px]">
+                        <div class="flex justify-between">
+                            <span class="text-slate-300 font-bold">ECD-001 7-GATE SIGN-OFF</span>
+                            <span class="${ready ? 'text-emerald-300' : 'text-amber-300'} font-bold">${passed}/7 (${ready ? 'READY' : 'NOT TAPE-OUT READY'})</span>
+                        </div>
+                        ${gates.map(g => {
+                            const st = g.state || (g.pass ? 'PASS' : 'PENDING');
+                            const cls = st === 'PASS' ? 'text-emerald-400' : (st === 'OPEN' || st === 'BEHAV' ? 'text-amber-300' : 'text-rose-400');
+                            return `
+                            <div class="flex items-center justify-between gap-1 text-slate-300">
+                                <span class="truncate">${g.id}: ${g.name}</span>
+                                <span class="${cls} font-bold shrink-0">${st}</span>
+                            </div>`;
+                        }).join('')}
+                    </div>
+                </div>`;
+
+            const kc = document.getElementById('kneelCanvas');
+            if (kc) {
+                drawKneelDieCanvas(kc);
+                kc.onclick = (e) => selectKneelBlockAt(kc, e);
+            }
+        }
+
+        function selectKneelBlockAt(canvas, e) {
+            const rect = canvas.getBoundingClientRect();
+            const nx = (e.clientX - rect.left) / rect.width;
+            const ny = (e.clientY - rect.top) / rect.height;
+            const hit = KNEEL_BLOCKS.find(b => nx >= b.x && nx <= b.x + b.w && ny >= b.y && ny <= b.y + b.h);
+            if (hit) {
+                kneelState.selectedId = hit.id;
+                renderKneelDie();
+                renderKneelModalSidebar();
+            }
+        }
+
+        window.selectKneelBlock = function(id) {
+            kneelState.selectedId = id;
+            renderKneelDie();
+            renderKneelModalSidebar();
+        };
+
+        function renderKneelModalSidebar() {
+            const sb = document.getElementById('kneelModalSidebar');
+            if (!sb) return;
+            const blk = KNEEL_BLOCKS.find(b => b.id === kneelState.selectedId) || KNEEL_BLOCKS[6];
+            sb.innerHTML = `
+                <div class="p-3 rounded-xl bg-slate-900 border border-sky-500/40 space-y-1.5">
+                    <div class="flex items-center justify-between gap-2 font-mono text-xs">
+                        <strong class="text-sky-300">${blk.name}</strong>
+                        <span class="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-[8.5px] text-amber-300">${blk.badge || 'CONCEPT'}</span>
+                    </div>
+                    <div class="font-mono text-[10px] text-emerald-300">${blk.power}</div>
+                    <p class="text-slate-200 leading-relaxed">${blk.spec}</p>
+                    <p class="font-mono text-[9px] text-slate-400 leading-relaxed">${blk.eda}</p>
+                </div>
+                <div class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/40 space-y-1 font-mono text-[8.5px]">
+                    <div class="font-bold text-amber-300">VERIFIED CI EVIDENCE (A-08: OPEN)</div>
+                    <div class="text-slate-200">${KNEEL_CI_EVIDENCE.emRun}</div>
+                    <div class="text-slate-300">${KNEEL_CI_EVIDENCE.emLine}</div>
+                    <div class="text-slate-300">${KNEEL_CI_EVIDENCE.mimLine}</div>
+                    <div class="text-slate-200 pt-1">${KNEEL_CI_EVIDENCE.dcoRun}</div>
+                    <div class="text-slate-300">${KNEEL_CI_EVIDENCE.dcoLine}</div>
+                    <div class="text-teal-200 pt-1">${KNEEL_CI_EVIDENCE.oeLine}</div>
+                    <div class="text-slate-400 pt-1">${KNEEL_CI_EVIDENCE.fwLine}</div>
+                </div>
+                <div class="grid grid-cols-2 gap-1.5 font-mono text-[9px]">
+                    ${KNEEL_BLOCKS.map(b => `
+                        <button onclick="selectKneelBlock('${b.id}')" class="p-1.5 rounded border text-left cursor-pointer ${b.id === kneelState.selectedId ? 'bg-sky-500/25 text-white border-sky-400' : 'bg-slate-950 text-slate-400 border-slate-800'}">
+                            <div class="font-bold truncate">${b.name}</div>
+                            <div class="text-[7.5px] text-slate-500 truncate">${b.badge || ''} &bull; ${b.power}</div>
+                        </button>
+                    `).join('')}
+                </div>`;
+        }
+
+        function renderKfFactory() {
+            document.getElementById('viewKfFactory').innerHTML = `
+                <div class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2 text-[10px]">
+                    <div class="flex items-center justify-between font-mono">
+                        <span class="font-bold text-amber-300 uppercase">KIT-KF v1.0 Knowledge Factory</span>
+                        <span class="text-[8.5px] text-slate-400">${kfSkills.length} Curated Skills</span>
+                    </div>
+                    <div class="space-y-1.5">
+                        ${kfSkills.map(s => `
+                            <div class="p-2 rounded-lg bg-slate-900 border border-slate-800 space-y-0.5">
+                                <div class="flex justify-between font-mono text-[8.5px]">
+                                    <strong class="text-amber-200">${s.id}</strong>
+                                    <span class="text-emerald-300">${s.status}</span>
+                                </div>
+                                <div class="text-slate-300">${s.rule}</div>
+                                <div class="font-mono text-[8px] text-slate-500">${s.pillar} &bull; ${s.evidence}</div>
+                            </div>
+                        `).join('')}
+                    </div>
+                    <button onclick="proposeKfSkill()" class="w-full py-1.5 rounded-lg bg-amber-400/20 border border-amber-400/50 text-amber-200 font-mono text-[9px] font-bold cursor-pointer">+ Propose New CKM Skill from Active Scenario</button>
+                </div>`;
+        }
+
+        function renderBiomniSwarm() {
+            const r = biomniState.lastRun;
+            document.getElementById('viewBiomniSwarm').innerHTML = `
+                <div class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2 text-[10px]">
+                    <div class="flex items-center justify-between font-mono">
+                        <span class="font-bold text-fuchsia-300 uppercase">Biomni Swarm // MCP Orchestrator</span>
+                        <span class="text-[8px] text-emerald-300">kit-rpm-mcp.fly.dev/mcp</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1 font-mono text-[8.5px]">
+                        ${[['hypothesis_tournament','Elo Tournament'],['model_refinement','RMSE Refine'],['ckm_knowledge_graph','5-Organ KG']].map(([k,lbl]) => `
+                            <button onclick="biomniState.mode='${k}';renderBiomniSwarm();" class="py-1 rounded border cursor-pointer ${biomniState.mode === k ? 'bg-fuchsia-500/25 text-white border-fuchsia-400 font-bold' : 'bg-slate-900 text-slate-400 border-slate-800'}">${lbl}</button>
+                        `).join('')}
+                    </div>
+                    <button onclick="runBiomniSwarm()" class="w-full py-1.5 rounded-lg bg-fuchsia-500/25 border border-fuchsia-400 text-fuchsia-100 font-mono font-bold text-[9.5px] uppercase cursor-pointer">Launch ${biomniState.agents}-Agent Biomni Swarm</button>
+                    <div class="p-2 rounded bg-slate-900 border border-slate-800 text-slate-300 space-y-1">
+                        ${r ? r : 'Select a swarm workflow and click Launch to synthesize multi-organ hypotheses grounded in SENTINEL-IK telemetry.'}
+                    </div>
+                </div>`;
+        }
+
+        function renderKitCwm() {
+            const risk = getEffectiveRisk();
+            const locked = risk >= 70;
+            const plans = {
+                current:            { lbl: 'Current Trajectory', steps: '1,920', gait: '0.64 m/s', fall: '+1%', safe: true },
+                gradual_mobility:   { lbl: 'Gradual Mobility',   steps: '3,150', gait: '0.78 m/s', fall: '-2%', safe: true },
+                recovery_sleep:     { lbl: 'Recovery + Sleep',   steps: '2,740', gait: '0.74 m/s', fall: '-1%', safe: true },
+                excessive_exertion: { lbl: 'Excessive Exertion', steps: 'BLOCKED', gait: 'UNSAFE', fall: '+9%', safe: false }
+            };
+            const p = plans[cwmState.plan];
+            document.getElementById('viewKitCwm').innerHTML = `
+                <div class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2 text-[10px]">
+                    <div class="flex items-center justify-between font-mono">
+                        <span class="font-bold text-emerald-300 uppercase">KIT-CWM 12-Week Counterfactual</span>
+                        <span class="${locked ? 'text-rose-300' : 'text-emerald-300'} text-[8.5px] font-bold">${locked ? 'H+6h LOCKED' : 'CLEARED'}</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-1 font-mono text-[8.5px]">
+                        ${Object.entries(plans).map(([k,v]) => `
+                            <button onclick="cwmState.plan='${k}';renderKitCwm();" class="py-1 px-1.5 rounded border cursor-pointer ${cwmState.plan === k ? 'bg-emerald-500/25 text-white border-emerald-400 font-bold' : 'bg-slate-900 text-slate-400 border-slate-800'}">${v.lbl}</button>
+                        `).join('')}
+                    </div>
+                    ${locked
+                        ? `<div class="p-2 rounded bg-rose-500/15 border border-rose-400/40 text-rose-200 font-mono text-[9px]">BLOCKED BY H+6h ACUTE GATE (Risk ${risk}% &ge; 70%). Switch to <strong>A2UI 1.0 Rx</strong> to apply acute stabilization or choose Silent CKM / Baseline.</div>`
+                        : (!p.safe
+                            ? `<div class="p-2 rounded bg-amber-500/15 border border-amber-400/40 text-amber-200 font-mono text-[9px]">REJECTED BY MECHANISTIC SAFETY GATE: Violates elderly cardiorenal hemodynamic bounds.</div>`
+                            : `<div class="grid grid-cols-3 gap-1.5 font-mono">
+                                <div class="p-2 rounded bg-slate-900 border border-slate-800"><div class="text-[8px] text-slate-400">WK-12 STEPS</div><strong class="text-xs text-emerald-300">${p.steps}</strong></div>
+                                <div class="p-2 rounded bg-slate-900 border border-slate-800"><div class="text-[8px] text-slate-400">GAIT</div><strong class="text-xs text-sky-300">${p.gait}</strong></div>
+                                <div class="p-2 rounded bg-slate-900 border border-slate-800"><div class="text-[8px] text-slate-400">FALL DELTA</div><strong class="text-xs text-cyan-300">${p.fall}</strong></div>
+                               </div>`)
+                    }
+                    <div class="font-mono text-[8px] text-slate-500">x_{t+1} = f_phys(x_t, u_t) + g_theta(x_t, u_t, c_t) + eps_t &bull; Clinician sign-off required.</div>
+                </div>`;
+        }
+
+        function renderA2uiRx() {
+            const items = [
+                { key: 'diuretic', name: 'IV Loop Diuretic Decongestion Protocol', delta: 24, desc: 'Reduces LVEDP / PAWP congestion; re-check serum K+ & Cr in 6h.' },
+                { key: 'sglt2', name: 'GDMT Cardiorenal Optimization (SGLT2i)', delta: 14, desc: 'Attenuates uACR albuminuria and stabilizes eGFR slope.' },
+                { key: 'sepsis_bundle', name: 'Hour-1 Sepsis Microvascular Bundle', delta: 22, desc: 'Cultures, lactate trend, balanced crystalloids, vasopressor readiness.' }
+            ];
+            document.getElementById('viewA2uiRx').innerHTML = `
+                <div class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2 text-[10px]">
+                    <div class="flex justify-between font-mono">
+                        <span class="font-bold text-indigo-300 uppercase">A2UI 1.0 Clinician-Gated Interventions</span>
+                        <span class="text-cyan-300">Risk -${rxDoseReduction}%</span>
+                    </div>
+                    ${items.map(it => `
+                        <div class="p-2 rounded-lg bg-slate-900 border ${a2uiApplied[it.key] ? 'border-emerald-400/60' : 'border-slate-800'} flex items-center justify-between gap-2">
+                            <div>
+                                <div class="font-bold text-slate-100">${it.name}</div>
+                                <div class="text-[9px] text-slate-400">${it.desc}</div>
+                            </div>
+                            <button onclick="toggleA2uiRx('${it.key}', ${it.delta})" class="px-2 py-1 rounded font-mono text-[8.5px] font-bold shrink-0 cursor-pointer ${a2uiApplied[it.key] ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400' : 'bg-indigo-500/25 text-indigo-200 border border-indigo-400'}">${a2uiApplied[it.key] ? 'APPLIED' : 'SIMULATE'}</button>
+                        </div>
+                    `).join('')}
+                </div>`;
+        }
+
+        function renderTraceLog() {
+            document.getElementById('viewTraceLog').innerHTML = `
+                <div class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 space-y-1.5 font-mono text-[8.5px] max-h-80 overflow-y-auto">
+                    ${traceLogs.length === 0 ? '<div class="text-slate-500">No events logged yet.</div>' : traceLogs.map(l => `
+                        <div class="p-1.5 rounded bg-slate-900 border border-slate-800 flex gap-2">
+                            <span class="text-slate-500 shrink-0">${l.ts}</span>
+                            <span class="text-cyan-300 font-bold shrink-0">[${l.tag}]</span>
+                            <span class="text-slate-300">${l.msg}</span>
+                        </div>
+                    `).join('')}
+                </div>`;
+        }
+
+        /***********************************************************************
+         * 9. GLOBAL INTERACTION HANDLERS
+         ***********************************************************************/
+        window.selectOrgan = function(key) {
+            if (!ORGAN_META[key]) return;
+            activeOrgan = key;
+            crawler.tx = ORGAN_META[key].nx;
+            crawler.ty = ORGAN_META[key].ny;
+            renderTelemetryColumn();
+            addLog('PATROL', `Crawler targeting ${ORGAN_META[key].label}`);
+        };
+
+        function setScenario(key) {
+            if (!SCENARIOS[key]) return;
+            activeScenario = key;
+            rxDoseReduction = 0;
+            a2uiApplied = { diuretic: false, sglt2: false, sepsis_bundle: false };
+            document.querySelectorAll('.scen-btn').forEach(btn => {
+                const active = btn.dataset.scen === key;
+                btn.className = 'scen-btn px-2.5 py-1 rounded-lg text-[10px] font-mono font-semibold border cursor-pointer ' +
+                    (active ? 'bg-cyan-500/25 text-cyan-100 border-cyan-400' : 'bg-slate-900 text-slate-400 border-slate-800 hover:border-slate-600');
+            });
+            renderTelemetryColumn();
+            renderActiveTab();
+            syncKneelWithSentinel('SCENARIO', SCENARIOS[key].name);
+            addLog('SCENARIO', `Switched to ${SCENARIOS[key].name}`);
+        }
+
+        const TAB_MAP = {
+            medgemma: ['tabBtnMedGemma', 'viewMedGemma', renderMedGemma],
+            echo:     ['tabBtnEcho',     'viewEchoMesh', renderEchoMesh],
+            watch:    ['tabBtnWatch',    'viewWatchDemo', renderWatchDemo],
+            contact:  ['tabBtnContact',  'viewContactQ', renderContactQ],
+            kneel:    ['tabBtnKneel',    'viewKneelDie', renderKneelDie],
+            kf:       ['tabBtnKf',       'viewKfFactory', renderKfFactory],
+            biomni:   ['tabBtnBiomni',   'viewBiomniSwarm', renderBiomniSwarm],
+            cwm:      ['tabBtnCwm',      'viewKitCwm', renderKitCwm],
+            a2ui:     ['tabBtnA2ui',     'viewA2uiRx', renderA2uiRx],
+            trace:    ['tabBtnTrace',    'viewTraceLog', renderTraceLog]
+        };
+
+        function switchTab(tabKey) {
+            activeTab = tabKey;
+            Object.entries(TAB_MAP).forEach(([k, [btnId, viewId]]) => {
+                const v = document.getElementById(viewId);
+                const b = document.getElementById(btnId);
+                if (v) v.classList.toggle('hidden', k !== tabKey);
+                if (b) b.classList.toggle('ring-2', k === tabKey);
+                if (b) b.classList.toggle('ring-cyan-400/70', k === tabKey);
+            });
+            renderActiveTab();
+        }
+
+        function renderActiveTab() {
+            const entry = TAB_MAP[activeTab];
+            if (entry && typeof entry[2] === 'function') entry[2]();
+        }
+
+        // MedGemma handlers
+        window.setMedGemmaMode = (m) => { medGemmaState.mode = m; renderMedGemma(); };
+        window.setMedGemmaPreset = (p) => { medGemmaState.preset = p; medGemmaState.uploadedDataUrl = ''; medGemmaState.uploadedName = ''; renderMedGemma(); };
+        window.updateMgUrl = (u) => { medGemmaState.endpointUrl = u.trim(); };
+        window.handleMedGemmaUpload = function(evt) {
+            const file = evt && evt.target && evt.target.files ? evt.target.files[0] : null;
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    const maxDim = 512;
+                    let w = img.width, h = img.height;
+                    if (w > maxDim || h > maxDim) { const s = maxDim / Math.max(w, h); w = Math.round(w * s); h = Math.round(h * s); }
+                    const c = document.createElement('canvas'); c.width = w; c.height = h;
+                    c.getContext('2d').drawImage(img, 0, 0, w, h);
+                    medGemmaState.uploadedDataUrl = c.toDataURL('image/jpeg', 0.85);
+                    medGemmaState.uploadedName = `${file.name} (${w}x${h})`;
+                    renderMedGemma();
+                    showToast(`Loaded ${file.name}`);
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        };
+        window.pingMedGemma = async function() {
+            const url = medGemmaState.endpointUrl.replace('/v1/chat/completions', '/v1/models');
+            medGemmaState.pingStatus = 'PINGING...';
+            renderMedGemma();
+            try {
+                const r = await fetch(url);
+                medGemmaState.pingStatus = r.ok ? 'ONLINE' : `HTTP ${r.status}`;
+                showToast(`Endpoint ${medGemmaState.pingStatus}`);
+            } catch (_) {
+                medGemmaState.pingStatus = 'UNREACHABLE (USE OFFLINE OR DOWNLOAD)';
+                showToast('Could not reach endpoint from iframe — use Offline mode or Download HTML');
+            }
+            renderMedGemma();
+        };
+        window.runMedGemmaOrganize = async function() {
+            const t0 = performance.now();
+            medGemmaState.running = true;
+            renderMedGemma();
+            if (medGemmaState.mode === 'local') {
+                try {
+                    const content = [];
+                    if (medGemmaState.uploadedDataUrl) content.push({ type: 'image_url', image_url: { url: medGemmaState.uploadedDataUrl } });
+                    content.push({ type: 'text', text: medGemmaState.noteText });
+                    const r = await fetch(medGemmaState.endpointUrl, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ model: medGemmaState.modelName, messages: [{ role: 'user', content }], max_tokens: 260 })
+                    });
+                    const d = await r.json();
+                    const reply = d.choices && d.choices[0] ? d.choices[0].message.content : JSON.stringify(d);
+                    medGemmaState.lastOutput = `<pre class="whitespace-pre-wrap text-[9.5px] text-cyan-100 bg-slate-900 p-2 rounded border border-cyan-500/30">${reply.replace(/</g, '&lt;')}</pre>`;
+                    medGemmaState.pingStatus = 'ONLINE';
+                } catch (err) {
+                    medGemmaState.lastOutput = `<div class="p-2 rounded bg-amber-500/15 border border-amber-400/40 text-amber-200">Local/Colab endpoint unreachable (${err.message}). Showing offline sandbox synthesis instead.</div>`;
+                }
+            } else {
+                medGemmaState.lastOutput = null;
+            }
+            medGemmaState.lastLatencyMs = Math.max(12, Math.round(performance.now() - t0));
+            medGemmaState.running = false;
+            addLog('MEDGEMMA 2', `Organized observations (${medGemmaState.mode}, ${medGemmaState.lastLatencyMs}ms)`);
+            renderMedGemma();
+        };
+        window.downloadLocalHtml = function() {
+            const blob = new Blob(['<!DOCTYPE html>\n' + document.documentElement.outerHTML], { type: 'text/html' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'sentinel-ik-local.html';
+            a.click();
+            showToast('Downloaded sentinel-ik-local.html');
+        };
+
+        // EchoMesh, Watch, Contact-Q handlers
+        window.setEchoScenario = (k) => { echoState.scenarioKey = k; renderEchoMesh(); };
+        window.setEchoEstimator = (e) => { echoState.estimator = e; renderEchoMesh(); };
+        window.setWatchScreen = (s, org, lbl) => { watchState.screen = s; watchState.linkedOrgan = org; watchState.linkLabel = lbl; selectOrgan(org); renderWatchDemo(); };
+        window.setContactConfig = (k) => { contactQState.configKey = k; renderContactQ(); };
+        window.setContactCase = (k) => { contactQState.testCaseKey = k; Object.assign(contactQState, CONTACT_TEST_CASES[k]); renderContactQ(); };
+        window.updateCqParam = (k, v) => { contactQState[k] = v; renderContactQ(); };
+
+        // KNEEL-130 + Silicon Labs Renode Virtual Hardware handlers
+        window.triggerKneelTxBurst = function() {
+            kneelState.burstCount += 1;
+            kneelState.burstTimer = 1.0;
+            kneelState.txState = 'TX BURST CH37→38→39 (≤30 µJ)';
+            addLog('KNEEL-130', `BLE ADV_NONCONN_IND Burst #${kneelState.burstCount} (OPT_SYNC=${kneelState.optSync ? 'ON' : 'OFF'})`);
+            renderKneelDie();
+        };
+        window.toggleKneelOptSync = () => { kneelState.optSync = !kneelState.optSync; syncKneelWithSentinel('OPT_SYNC', kneelState.optSync ? 'ON' : 'OFF'); };
+        window.toggleKneelP1Pins = () => { kneelState.p1FacingPins = !kneelState.p1FacingPins; syncKneelWithSentinel('P1_PINS', kneelState.p1FacingPins ? 'ON' : 'OFF'); };
+        window.triggerKneelFromWatchSensor = (k) => {
+            const map = { chair: 'limbs', cri: 'vascular', laser: 'kidney', func: 'heart', echo: 'limbs' };
+            selectOrgan(map[k] || 'heart');
+            window.triggerKneelTxBurst();
+        };
+        window.setKneelVhTarget = (t) => { kneelState.vhTarget = t; renderKneelDie(); };
+        window.setKneelVhRtos = (r) => { kneelState.vhRtos = r; renderKneelDie(); };
+        window.setKneelVhNodes = (n) => { kneelState.vhNodes = n; renderKneelDie(); };
+        window.runKneelRenodeBoot = function() {
+            const cq = evaluateContactQuality();
+            kneelState.vhStatus = 'PASS';
+            kneelState.vhLog = `[RENODE ${kneelState.vhTarget.toUpperCase()} / ${kneelState.vhRtos.toUpperCase()}] Booted ${kneelState.vhNodes}-node virtual mesh. SPI0 <-> KNEEL-130 (0x50090000) synced CQ=${cq.state}, OPT_SYNC=${kneelState.optSync ? 'LOCKED' : 'BYPASS'}.`;
+            window.triggerKneelTxBurst();
+            addLog('RENODE VH', `${kneelState.vhTarget.toUpperCase()} (${kneelState.vhNodes} nodes) booted w/ KNEEL-130 SPI model`);
+            showToast(`Renode Virtual Board (${kneelState.vhTarget.toUpperCase()}) verified`);
+        };
+        window.runSimplicityAiDebug = function() {
+            kneelState.vhAiStep = (kneelState.vhAiStep % 3) + 1;
+            if (kneelState.vhAiStep === 1) {
+                kneelState.vhStatus = 'BUG_FOUND';
+                kneelState.vhLog = 'Simplicity AI SDK [1/3 REPRODUCE]: Captured duplicate BLE ADV_NONCONN_IND burst when WAKE/IRQ fires during SPAD optical window (OPT_SYNC race).';
+            } else if (kneelState.vhAiStep === 2) {
+                kneelState.optSync = true;
+                kneelState.vhStatus = 'PATCHED';
+                kneelState.vhLog = 'Simplicity AI SDK [2/3 PATCH]: Added 12ms IRQ debounce + hardware OPT_SYNC mutex in SPI0 driver before asserting KNEEL_TX_GO (0x04).';
+            } else {
+                kneelState.vhStatus = 'PASS';
+                kneelState.vhLog = `Simplicity AI SDK [3/3 VERIFY]: Re-ran Robot Framework CI across ${kneelState.vhNodes} virtual nodes — 0 duplicate bursts, 0 optical collisions.`;
+                window.triggerKneelTxBurst();
+            }
+            addLog('SIMPLICITY AI', `Step ${kneelState.vhAiStep}/3 -> ${kneelState.vhStatus}`);
+            renderKneelDie();
+        };
+        window.toggleKneelFullscreen = function(open) {
+            const modal = document.getElementById('kneelModal');
+            if (!modal) return;
+            modal.classList.toggle('hidden', !open);
+            if (open) {
+                renderKneelModalSidebar();
+                const mc = document.getElementById('kneelModalCanvas');
+                if (mc) {
+                    drawKneelDieCanvas(mc);
+                    mc.onclick = (e) => selectKneelBlockAt(mc, e);
+                }
+            }
+        };
+
+        // KF, Biomni, A2UI handlers
+        window.proposeKfSkill = function() {
+            kfSkills.unshift({
+                id: `biomni.skill@v1.${kfSkills.length + 1}`,
+                pillar: 'SEMANTIC_DOMAIN',
+                evidence: `${SCENARIOS[activeScenario].name} Telemetry`,
+                rule: `Cross-check ${ORGAN_META[activeOrgan].label} Z-score against Contact-Q before triggering acute escalation.`,
+                status: 'PENDING_SIGNOFF'
+            });
+            addLog('KIT-KF', 'Proposed new evidence-grounded skill for clinician sign-off');
+            renderKfFactory();
+        };
+        window.runBiomniSwarm = function() {
+            if (biomniState.mode === 'model_refinement') {
+                biomniState.lastRun = '<strong>5-Round Ensemble Complete:</strong> Baseline RMSE 0.784 &rarr; Blended RMSE <strong class="text-emerald-300">0.698 (-11.0%)</strong> combining Windkessel Prior + KPGT Graph Transformer.';
+            } else if (biomniState.mode === 'ckm_knowledge_graph') {
+                biomniState.lastRun = '<strong>5-Organ CKM Graph Built (412 Triples):</strong> Bridges <code>PIEZO2</code> (Heart-Lungs-Vascular) &amp; <code>uACR Podocyte Shear</code> (Kidney-Vascular).';
+            } else {
+                biomniState.lastRun = '<strong>Rank #1 (Elo 1684):</strong> Venous renal congestion + PIEZO2 baroreflex blunting drives Type-1 cardiorenal decompensation 48h before overt weight gain.';
+            }
+            addLog('BIOMNI SWARM', `Completed ${biomniState.mode} (${biomniState.agents} agents)`);
+            renderBiomniSwarm();
+        };
+        window.toggleA2uiRx = function(key, delta) {
+            a2uiApplied[key] = !a2uiApplied[key];
+            rxDoseReduction = (a2uiApplied.diuretic ? 24 : 0) + (a2uiApplied.sglt2 ? 14 : 0) + (a2uiApplied.sepsis_bundle ? 22 : 0);
+            renderTelemetryColumn();
+            renderA2uiRx();
+            if (activeTab === 'cwm') renderKitCwm();
+            addLog('A2UI 1.0', `${a2uiApplied[key] ? 'Applied' : 'Reverted'} ${key} (Net risk -${rxDoseReduction}%)`);
+        };
+
+        /***********************************************************************
+         * 10. BOOTSTRAP & 60FPS ANIMATION LOOP
+         ***********************************************************************/
+        function initApp() {
+            try {
+                // Header buttons
+                document.getElementById('btnPlayPause').onclick = () => {
+                    isPlaying = !isPlaying;
+                    const b = document.getElementById('btnPlayPause');
+                    b.textContent = isPlaying ? 'PAUSE' : 'RESUME';
+                    document.getElementById('crawlStatusBadge').textContent = isPlaying ? 'ACTIVE CRAWL' : 'PAUSED';
+                };
+                document.getElementById('btnAutoCrawl').onclick = () => {
+                    autoCrawl = !autoCrawl;
+                    document.getElementById('btnAutoCrawl').classList.toggle('opacity-50', !autoCrawl);
+                };
+                document.getElementById('btnStepNode').onclick = () => {
+                    const nextIdx = (ORGAN_ORDER.indexOf(activeOrgan) + 1) % ORGAN_ORDER.length;
+                    selectOrgan(ORGAN_ORDER[nextIdx]);
+                };
+                document.getElementById('btnSpeed').onclick = () => {
+                    simSpeed = simSpeed === 1 ? 2 : (simSpeed === 2 ? 0.5 : 1);
+                    document.getElementById('btnSpeed').textContent = simSpeed + 'x';
+                };
+                document.getElementById('btnToggleSonar').onclick = () => {
+                    echoState.enabled = !echoState.enabled;
+                    document.getElementById('btnToggleSonar').textContent = echoState.enabled ? 'SONAR: ON' : 'SONAR: OFF';
+                };
+
+                // Sliders
+                document.getElementById('ikLegsSlider').oninput = (e) => {
+                    ikLegsCount = +e.target.value;
+                    document.getElementById('ikLegsVal').textContent = ikLegsCount;
+                };
+                document.getElementById('tendrilsSlider').oninput = (e) => {
+                    tendrilCount = +e.target.value;
+                    document.getElementById('tendrilsVal').textContent = tendrilCount;
+                };
+
+                // Scenario buttons
+                document.querySelectorAll('.scen-btn').forEach(btn => {
+                    btn.onclick = () => setScenario(btn.dataset.scen);
+                });
+
+                // Tab buttons
+                Object.entries(TAB_MAP).forEach(([k, [btnId]]) => {
+                    const b = document.getElementById(btnId);
+                    if (b) b.onclick = () => switchTab(k);
+                });
+
+                // Interactive tap-to-inspect on Human Body Mesh canvas
+                const scCanvas = document.getElementById('sentinelCanvas');
+                scCanvas.addEventListener('click', (e) => {
+                    const rect = scCanvas.getBoundingClientRect();
+                    const nx = (e.clientX - rect.left) / rect.width;
+                    const ny = (e.clientY - rect.top) / rect.height;
+                    let closest = null, minDist = 0.14;
+                    ORGAN_ORDER.forEach(k => {
+                        const d = Math.hypot(nx - ORGAN_META[k].nx, ny - ORGAN_META[k].ny);
+                        if (d < minDist) { minDist = d; closest = k; }
+                    });
+                    if (closest) selectOrgan(closest);
+                });
+
+                // Initial render
+                setScenario('adhf');
+                switchTab('medgemma');
+                addLog('BOOT', 'SENTINEL-IK + KNEEL-130 + SiLabs Renode VH Simulator initialized');
+
+                // Main animation loop
+                let lastTs = performance.now();
+                function frame(now) {
+                    const dt = Math.min(0.05, (now - lastTs) / 1000);
+                    lastTs = now;
+
+                    if (isPlaying) {
+                        simTime += dt * simSpeed;
+                        if (autoCrawl) {
+                            autoCrawlTimer += dt * simSpeed;
+                            if (autoCrawlTimer >= 5.5) {
+                                autoCrawlTimer = 0;
+                                const nextIdx = (ORGAN_ORDER.indexOf(activeOrgan) + 1) % ORGAN_ORDER.length;
+                                selectOrgan(ORGAN_ORDER[nextIdx]);
+                            }
+                        }
+                        // Smoothly crawl toward target organ
+                        const dx = crawler.tx - crawler.x;
+                        const dy = crawler.ty - crawler.y;
+                        crawler.x += dx * Math.min(1, dt * 3.2);
+                        crawler.y += dy * Math.min(1, dt * 3.2);
+                        if (Math.hypot(dx, dy) > 0.002) crawler.angle = Math.atan2(dy, dx);
+
+                        if (kneelState.burstTimer > 0) {
+                            kneelState.burstTimer = Math.max(0, kneelState.burstTimer - dt * 1.1);
+                            if (kneelState.burstTimer === 0) {
+                                kneelState.txState = 'SLEEP (24nA* / \u2264101.4nA)';
+                                if (activeTab === 'kneel') renderKneelDie();
+                            }
+                        }
+                    }
+
+                    drawSentinelMesh(document.getElementById('sentinelCanvas'));
+                    drawWaveform(document.getElementById('waveCanvas'));
+                    if (activeTab === 'kneel') drawKneelDieCanvas(document.getElementById('kneelCanvas'));
+                    const modal = document.getElementById('kneelModal');
+                    if (modal && !modal.classList.contains('hidden')) {
+                        drawKneelDieCanvas(document.getElementById('kneelModalCanvas'));
+                    }
+
+                    requestAnimationFrame(frame);
+                }
+                requestAnimationFrame(frame);
+            } catch (err) {
+                showToast('Init error: ' + err.message);
+            }
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initApp);
+        } else {
+            initApp();
+        }
+    })();
+    </script>
+</body>
+</html>
