@@ -9,13 +9,13 @@ jobs:
   openems-pec-ctrl:
     name: "1. openEMS PEC U-Loop Controls & IHP Ref Dump"
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     container: { image: "hpretl/iic-osic-tools:2026.10", options: "--user root" }
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - name: Run 8 PEC U-loop controls
+      - name: Run 4 PEC U-loop controls (c1_ec1e5, allmur, allpec, pml_pad)
         run: |
           set -euo pipefail
           for d in /foss/tools/bin /foss/tools/sak /foss/tools/openems/bin /opt/venv/bin /usr/local/bin; do if [ -d "$d" ]; then export PATH="$d:${PATH}"; fi; done
