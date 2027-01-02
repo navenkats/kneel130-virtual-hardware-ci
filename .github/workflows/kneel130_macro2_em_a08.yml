@@ -85,11 +85,11 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: kneel130-a08-palace-l2tight, retention-days: 30, path: em_a08_results/palace/ }
-  openems-l1:
-    name: "3a. Ablation - openEMS L1_sheet_nosub (sigma=0)"
+  openems-vol-pmlpad:
+    name: "3a. Cross-Check - openEMS L1_vol_pmlpad (pad14 PML_8)"
     runs-on: ubuntu-latest
     needs: preflight-and-macro3-prep
-    timeout-minutes: 95
+    timeout-minutes: 210
     container: { image: "hpretl/iic-osic-tools:2026.10", options: "--user root" }
     defaults: { run: { shell: bash } }
     steps:
@@ -97,7 +97,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@v7
         with: { name: kneel130-a08-preflight-and-m3prep, path: em_a08_results/ }
-      - name: Run openEMS L1_sheet_nosub
+      - name: Run openEMS L1_vol_pmlpad
         env: { FSTOP_GHZ: "${{ github.event.inputs.fstop_ghz || '35.0' }}" }
         run: |
           set -euo pipefail
@@ -105,15 +105,15 @@ jobs:
           LD_NEW="${LD_LIBRARY_PATH:-}"; for ld in /foss/tools/lib /foss/tools/lib64 /foss/tools/*/lib /foss/tools/*/lib64; do if [ -d "$ld" ]; then LD_NEW="${ld}${LD_NEW:+:${LD_NEW}}"; fi; done
           PY_NEW="${PYTHONPATH:-}"; for pp in /foss/tools/*/lib/python*/site-packages /foss/tools/*/lib/python*/dist-packages /foss/tools/*/local/lib/python*/dist-packages /foss/tools/*/local/lib/python*/site-packages; do if [ -d "$pp" ]; then PY_NEW="${pp}${PY_NEW:+:${PY_NEW}}"; fi; done
           export LD_LIBRARY_PATH="${LD_NEW}" PYTHONPATH="${PY_NEW}" PDK_ROOT="${PDK_ROOT:-/foss/pdks}" PDK="ihp-sg13g2"
-          python3 silicon/macros/kneel130_dco_ind_2n0/em/run_openems_em.py --levels L1_sheet_nosub --fstop-ghz "${FSTOP_GHZ}" --threads "$(nproc)"
+          python3 silicon/macros/kneel130_dco_ind_2n0/em/run_openems_em.py --levels L1_vol_pmlpad --fstop-ghz "${FSTOP_GHZ}" --threads "$(nproc)"
       - if: always()
         uses: actions/upload-artifact@v7
-        with: { name: kneel130-a08-openems-l1, retention-days: 30, path: em_a08_results/openems/ }
-  openems-l1-sheet:
-    name: "3c. Ablation - openEMS L1_sheet_pec (PEC metal)"
+        with: { name: kneel130-a08-openems-vol-pmlpad, retention-days: 30, path: em_a08_results/openems/ }
+  openems-sheet-pmlpad:
+    name: "3c. Cross-Check - openEMS L1_sheet_pmlpad (pad14 PML_8)"
     runs-on: ubuntu-latest
     needs: preflight-and-macro3-prep
-    timeout-minutes: 95
+    timeout-minutes: 210
     container: { image: "hpretl/iic-osic-tools:2026.10", options: "--user root" }
     defaults: { run: { shell: bash } }
     steps:
@@ -121,7 +121,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@v7
         with: { name: kneel130-a08-preflight-and-m3prep, path: em_a08_results/ }
-      - name: Run openEMS L1_sheet_pec
+      - name: Run openEMS L1_sheet_pmlpad
         env: { FSTOP_GHZ: "${{ github.event.inputs.fstop_ghz || '35.0' }}" }
         run: |
           set -euo pipefail
@@ -129,15 +129,15 @@ jobs:
           LD_NEW="${LD_LIBRARY_PATH:-}"; for ld in /foss/tools/lib /foss/tools/lib64 /foss/tools/*/lib /foss/tools/*/lib64; do if [ -d "$ld" ]; then LD_NEW="${ld}${LD_NEW:+:${LD_NEW}}"; fi; done
           PY_NEW="${PYTHONPATH:-}"; for pp in /foss/tools/*/lib/python*/site-packages /foss/tools/*/lib/python*/dist-packages /foss/tools/*/local/lib/python*/dist-packages /foss/tools/*/local/lib/python*/site-packages; do if [ -d "$pp" ]; then PY_NEW="${pp}${PY_NEW:+:${PY_NEW}}"; fi; done
           export LD_LIBRARY_PATH="${LD_NEW}" PYTHONPATH="${PY_NEW}" PDK_ROOT="${PDK_ROOT:-/foss/pdks}" PDK="ihp-sg13g2"
-          python3 silicon/macros/kneel130_dco_ind_2n0/em/run_openems_em.py --levels L1_sheet_pec --fstop-ghz "${FSTOP_GHZ}" --threads "$(nproc)"
+          python3 silicon/macros/kneel130_dco_ind_2n0/em/run_openems_em.py --levels L1_sheet_pmlpad --fstop-ghz "${FSTOP_GHZ}" --threads "$(nproc)"
       - if: always()
         uses: actions/upload-artifact@v7
-        with: { name: kneel130-a08-openems-l1-sheet, retention-days: 30, path: em_a08_results/openems/ }
-  openems-l1-f12:
-    name: "3d. Ablation - openEMS L1_sheet_f12 (12/12 GHz)"
+        with: { name: kneel130-a08-openems-sheet-pmlpad, retention-days: 30, path: em_a08_results/openems/ }
+  openems-pec-pmlpad:
+    name: "3d. Control - openEMS L1_pec_pmlpad (pad14 PML_8)"
     runs-on: ubuntu-latest
     needs: preflight-and-macro3-prep
-    timeout-minutes: 95
+    timeout-minutes: 210
     container: { image: "hpretl/iic-osic-tools:2026.10", options: "--user root" }
     defaults: { run: { shell: bash } }
     steps:
@@ -145,7 +145,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@v7
         with: { name: kneel130-a08-preflight-and-m3prep, path: em_a08_results/ }
-      - name: Run openEMS L1_sheet_f12
+      - name: Run openEMS L1_pec_pmlpad
         env: { FSTOP_GHZ: "${{ github.event.inputs.fstop_ghz || '35.0' }}" }
         run: |
           set -euo pipefail
@@ -153,10 +153,10 @@ jobs:
           LD_NEW="${LD_LIBRARY_PATH:-}"; for ld in /foss/tools/lib /foss/tools/lib64 /foss/tools/*/lib /foss/tools/*/lib64; do if [ -d "$ld" ]; then LD_NEW="${ld}${LD_NEW:+:${LD_NEW}}"; fi; done
           PY_NEW="${PYTHONPATH:-}"; for pp in /foss/tools/*/lib/python*/site-packages /foss/tools/*/lib/python*/dist-packages /foss/tools/*/local/lib/python*/dist-packages /foss/tools/*/local/lib/python*/site-packages; do if [ -d "$pp" ]; then PY_NEW="${pp}${PY_NEW:+:${PY_NEW}}"; fi; done
           export LD_LIBRARY_PATH="${LD_NEW}" PYTHONPATH="${PY_NEW}" PDK_ROOT="${PDK_ROOT:-/foss/pdks}" PDK="ihp-sg13g2"
-          python3 silicon/macros/kneel130_dco_ind_2n0/em/run_openems_em.py --levels L1_sheet_f12 --fstop-ghz "${FSTOP_GHZ}" --threads "$(nproc)"
+          python3 silicon/macros/kneel130_dco_ind_2n0/em/run_openems_em.py --levels L1_pec_pmlpad --fstop-ghz "${FSTOP_GHZ}" --threads "$(nproc)"
       - if: always()
         uses: actions/upload-artifact@v7
-        with: { name: kneel130-a08-openems-l1-f12, retention-days: 30, path: em_a08_results/openems/ }
+        with: { name: kneel130-a08-openems-pec-pmlpad, retention-days: 30, path: em_a08_results/openems/ }
   openems-l2:
     name: "3b. Cross-Check — openEMS L2_medium (1.0 um)"
     runs-on: ubuntu-latest
@@ -185,8 +185,8 @@ jobs:
   extract-snp2le-and-vco:
     name: "4. Extract L/Q/R/SRF, snp2le & VCO Re-Sim"
     runs-on: ubuntu-latest
-    needs: [ palace-em, palace-l2tight, openems-l1, openems-l1-sheet, openems-l1-f12, openems-l2 ]
-    if: always() && (needs.palace-em.result == 'success' || needs.palace-l2tight.result == 'success' || needs.openems-l1.result == 'success' || needs.openems-l1-sheet.result == 'success' || needs.openems-l1-f12.result == 'success' || needs.openems-l2.result == 'success')
+    needs: [ palace-em, palace-l2tight, openems-vol-pmlpad, openems-sheet-pmlpad, openems-pec-pmlpad, openems-l2 ]
+    if: always() && (needs.palace-em.result == 'success' || needs.palace-l2tight.result == 'success' || needs.openems-vol-pmlpad.result == 'success' || needs.openems-sheet-pmlpad.result == 'success' || needs.openems-pec-pmlpad.result == 'success' || needs.openems-l2.result == 'success')
     timeout-minutes: 20
     container: { image: "hpretl/iic-osic-tools:2026.10", options: "--user root" }
     defaults: { run: { shell: bash } }
@@ -200,13 +200,13 @@ jobs:
         with: { name: kneel130-a08-palace-l2tight, path: em_a08_results/palace/ }
         continue-on-error: true
       - uses: actions/download-artifact@v7
-        with: { name: kneel130-a08-openems-l1, path: em_a08_results/openems/ }
+        with: { name: kneel130-a08-openems-vol-pmlpad, path: em_a08_results/openems/ }
         continue-on-error: true
       - uses: actions/download-artifact@v7
-        with: { name: kneel130-a08-openems-l1-sheet, path: em_a08_results/openems/ }
+        with: { name: kneel130-a08-openems-sheet-pmlpad, path: em_a08_results/openems/ }
         continue-on-error: true
       - uses: actions/download-artifact@v7
-        with: { name: kneel130-a08-openems-l1-f12, path: em_a08_results/openems/ }
+        with: { name: kneel130-a08-openems-pec-pmlpad, path: em_a08_results/openems/ }
         continue-on-error: true
       - uses: actions/download-artifact@v7
         with: { name: kneel130-a08-openems-l2, path: em_a08_results/openems/ }

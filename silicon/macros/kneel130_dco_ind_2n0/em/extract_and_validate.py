@@ -206,7 +206,7 @@ def main() -> int:
     for a in ax2: a.set_xlabel("GHz"); a.grid(True,alpha=0.3); a.legend(fontsize=7)
     fig2.tight_layout(); fig2.savefig(od/"em_sparam_overlay.png"); plt.close(fig2)
     vp = sorted([r for r in runs if r["solver"]=="palace" and r["physics_gate"]["valid"]], key=lambda x:{"L1_coarse":1,"L2_medium":2,"L2_tight":3,"L3_fine":4}.get(x["level"], 0))
-    vo = sorted([r for r in runs if r["solver"]=="openems" and r["physics_gate"]["valid"] and not any(t in r["level"] for t in ("nosub","pec"))], key=lambda x:{"L1_coarse":1,"L1_tight":2,"L1_sheet":3,"L1_sheet_f12":4,"L2_medium":5}.get(x["level"], 0))
+    vo = sorted([r for r in runs if r["solver"]=="openems" and r["physics_gate"]["valid"] and not any(t in r["level"] for t in ("nosub","pec"))], key=lambda x:{"L1_coarse":1,"L1_tight":2,"L1_sheet":3,"L1_sheet_f12":4,"L1_sheet_pmlpad":5,"L1_vol_pmlpad":6,"L2_medium":7}.get(x["level"], 0))
     pri = vp[-1] if vp else (vo[-1] if vo else None); fd = od/"snp2le"
     fm = run_snp2le_fit(Path(pri["s3p"]), pri["f_ghz"], pri["s3"], pri["z0"], fd, pri["metrics"]["ct_floating"]["_curves"]["z_diff"]) if pri else {"status":"SKIPPED_INVALID_EM","model_type":None,"spice_model_path":None}
     vm = validate_spice_in_ngspice(Path(fm["spice_model_path"]), pri["f_ghz"], pri["metrics"]["ct_floating"]["_curves"]["z_diff"], fd) if (pri and fm["status"]=="OK") else {"status":"SKIPPED_NO_MODEL"}
@@ -230,6 +230,13 @@ def main() -> int:
             dsrf = round(pm["srf_GHz"]-om["srf_GHz"],3) if (pm["srf_GHz"] and om["srf_GHz"]) else None
             md.append(f"- **`{vp[-1]['solver']}:{vp[-1]['level']}` vs `{vr['solver']}:{vr['level']}` (2.44 GHz):** dL={(lp-lo)/max(1e-9,lo)*100:+.2f}%, dQ={(qp-qo)/max(1e-9,qo)*100:+.2f}%, dSRF={dsrf} GHz")
     md.append(f"- **`snp2le`:** `{fm['status']}` (`{fm.get('model_type')}`) | `ngspice` check: `{vm.get('status')}` (RMSE_fit `{vm.get('rel_z_rmse_fit_band_pct')}%` <=`{vm.get('fit_band_hi_GHz')}G`, full `{vm.get('rel_z_rmse_pct')}%`, pins=`{vm.get('pin_map')}`)")
+    oe_metas = sorted(Path(args.openems_dir).glob("*/mesh_level_meta.json")) if Path(args.openems_dir).exists() else []
+    if oe_metas:
+        md += ["", "### openEMS Diagnostics (`pml_pad`, Cells, `DC_AUDIT`, Wall Time)", "", "| Level | Status | Cells | `pml_pad` | Margin min (um) | `R_dd/R_213` | `kcl_CT` | Wall (s) |", "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+        for mp in oe_metas:
+            mm = json.loads(mp.read_text(encoding="utf-8")); pc = mm.get("pml_domain_check", {}); da = mm.get("dc_laplace_audit", {})
+            mmin = min([pc[k] for k in ("margin_xmin_um","margin_xmax_um","margin_ymin_um","margin_ymax_um","margin_zmax_um") if k in pc], default=None)
+            md.append(f"| `{mm.get('level')}` | {mm.get('status')} | {mm.get('mesh_lines',{}).get('total_cells')} | {pc.get('pml_pad')} | {mmin} | {da.get('ratio_Rdd_R213')} | {da.get('CT',{}).get('kcl')} | {mm.get('wall_time_s')} |")
     mt = "\n".join(md)+"\n"; (od/"em_summary.md").write_text(mt, encoding="utf-8"); print(mt)
     return 0 if pri else 1
 

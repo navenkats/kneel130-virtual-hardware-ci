@@ -18,6 +18,9 @@ OPENEMS_LEVELS = {
     "L1_sheet_nosub": {"refined_xy_um":2.0,"outer_xy_um":20.0,"air_xy_um":100.0,"air_z_top_um":120.0,"end_criteria":3e-4,"max_nr_ts":220000,"metal_model":"sheet","sub_lossless":True,"excite_f0_ghz":18.0,"excite_fc_ghz":18.0},
     "L1_sheet_pec":   {"refined_xy_um":2.0,"outer_xy_um":20.0,"air_xy_um":100.0,"air_z_top_um":120.0,"end_criteria":3e-4,"max_nr_ts":220000,"metal_model":"pec","sub_lossless":False,"excite_f0_ghz":18.0,"excite_fc_ghz":18.0},
     "L1_sheet_f12":   {"refined_xy_um":2.0,"outer_xy_um":20.0,"air_xy_um":100.0,"air_z_top_um":120.0,"end_criteria":3e-4,"max_nr_ts":220000,"metal_model":"sheet","sub_lossless":False,"excite_f0_ghz":12.0,"excite_fc_ghz":12.0},
+    "L1_vol_pmlpad":  {"refined_xy_um":2.0,"outer_xy_um":20.0,"air_xy_um":60.0,"air_z_top_um":60.0,"outer_z_um":25.0,"pml_pad":14,"end_criteria":3e-4,"max_nr_ts":220000,"metal_model":"volume","sub_lossless":False,"excite_f0_ghz":18.0,"excite_fc_ghz":18.0},
+    "L1_sheet_pmlpad":{"refined_xy_um":2.0,"outer_xy_um":20.0,"air_xy_um":60.0,"air_z_top_um":60.0,"outer_z_um":25.0,"pml_pad":14,"end_criteria":3e-4,"max_nr_ts":220000,"metal_model":"sheet","sub_lossless":False,"excite_f0_ghz":18.0,"excite_fc_ghz":18.0},
+    "L1_pec_pmlpad":  {"refined_xy_um":2.0,"outer_xy_um":20.0,"air_xy_um":60.0,"air_z_top_um":60.0,"outer_z_um":25.0,"pml_pad":14,"end_criteria":3e-4,"max_nr_ts":220000,"metal_model":"pec","sub_lossless":False,"excite_f0_ghz":18.0,"excite_fc_ghz":18.0},
     "L2_medium":{"refined_xy_um":1.0,"outer_xy_um":14.0,"air_xy_um":120.0,"air_z_top_um":140.0,"end_criteria":3e-4,"max_nr_ts":300000,"metal_model":"volume"},
 }
 
@@ -88,6 +91,9 @@ def write_s3p(fg: np.ndarray, s: np.ndarray, path: Path, z0: float = 50.0) -> No
         fh.write(f"! KNEEL-130 kneel130_dco_ind_2n0 openEMS EC-FDTD\n# GHz S RI R {z0:.1f}\n")
         for k, f in enumerate(fg): fh.write(f"{f:.8f} " + " ".join(f"{s[k,i,j].real:.8e} {s[k,i,j].imag:.8e}" for i in range(3) for j in range(3)) + "\n")
 
+def _pad_uniform(edge: float, sign: float, n: int, step: float) -> List[float]:
+    return [round(float(edge) + sign * step * (k + 1), 3) for k in range(n)]
+
 def run_level(lv: str, pre: Dict[str, Any], out_root: Path, fg: np.ndarray, nthr: int) -> Dict[str, Any]:
     from CSXCAD import ContinuousStructure
     from CSXCAD.SmoothMeshLines import SmoothMeshLines
@@ -108,10 +114,23 @@ def run_level(lv: str, pre: Dict[str, Any], out_root: Path, fg: np.ndarray, nthr
             fd = openEMS(NrTS=cfg["max_nr_ts"], EndCriteria=cfg["end_criteria"])
             fd.SetGaussExcite(float(cfg.get("excite_f0_ghz",18.0))*1e9, float(cfg.get("excite_fc_ghz",18.0))*1e9); fd.SetBoundaryCond(["PML_8","PML_8","PML_8","PML_8","PEC","PML_8"])
             csx = ContinuousStructure(); fd.SetCSX(csx); m = csx.GetGrid(); m.SetDeltaUnit(1e-6)
-            csx.AddMaterial("Silicon", epsilon=st["sub_eps_r"], kappa=(0.0 if cfg.get("sub_lossless") else st["sub_sigma_S_m"])).AddBox([x0a,y0a,zsb],[x1a,y1a,-st["epi_thickness_um"]], priority=1)
-            csx.AddMaterial("EPI", epsilon=st["sub_eps_r"], kappa=(0.0 if cfg.get("sub_lossless") else st["epi_sigma_S_m"])).AddBox([x0a,y0a,-st["epi_thickness_um"]],[x1a,y1a,0.0], priority=1)
-            csx.AddMaterial("SiO2", epsilon=st["sio2_eps_r"], kappa=0.0).AddBox([x0a,y0a,0.0],[x1a,y1a,st["tm2_z_top_um"]], priority=1)
-            csx.AddMaterial("CapDielEff", epsilon=st["cap_eps_eff"], kappa=0.0).AddBox([x0a,y0a,st["tm2_z_top_um"]],[x1a,y1a,zpt], priority=1)
+            pad_n = int(cfg.get('pml_pad', 0)); dxy = float(cfg['outer_xy_um']); dz_out = float(cfg.get('outer_z_um', 25.0))
+            res = cfg['refined_xy_um']; xl = [-145.0,-35.0,35.0,145.0]; yl = [-176.0,-158.0,-135.0,108.0,136.0]
+            for pn in pnames: bx=pd[pn]['box_um']; xl+=[bx[0],bx[2]]; yl+=[bx[1],bx[3]]
+            xl_f = [float(v) for v in SmoothMeshLines(sorted(set(list(np.arange(-136.0,136.1,res))+xl+[x0a,x1a])), dxy, ratio=1.35)]
+            yl_f = [float(v) for v in SmoothMeshLines(sorted(set(list(np.arange(-174.0,136.1,res))+yl+[y0a,y1a])), dxy, ratio=1.35)]
+            zs = [zsb,-st['epi_thickness_um'],0.0,st['tm1_z_bot_um'],0.5*(st['tm1_z_bot_um']+st['tm1_z_top_um']),st['tm1_z_top_um'],0.5*(st['tm1_z_top_um']+st['tm2_z_bot_um']),st['tm2_z_bot_um'],0.5*(st['tm2_z_bot_um']+st['tm2_z_top_um']),st['tm2_z_top_um'],zpt,zat]
+            zl_f = [float(v) for v in SmoothMeshLines(sorted(set(zs)), dz_out, ratio=1.4)]
+            if pad_n > 0:
+                xl_f = sorted(set(_pad_uniform(xl_f[0], -1.0, pad_n, dxy) + xl_f + _pad_uniform(xl_f[-1], 1.0, pad_n, dxy)))
+                yl_f = sorted(set(_pad_uniform(yl_f[0], -1.0, pad_n, dxy) + yl_f + _pad_uniform(yl_f[-1], 1.0, pad_n, dxy)))
+                zl_f = sorted(set(zl_f + _pad_uniform(zl_f[-1], 1.0, pad_n, dz_out)))
+            m.SetLines('x', xl_f); m.SetLines('y', yl_f); m.SetLines('z', zl_f)
+            x0b, y0b, x1b, y1b = xl_f[0], yl_f[0], xl_f[-1], yl_f[-1]
+            csx.AddMaterial("Silicon", epsilon=st["sub_eps_r"], kappa=(0.0 if cfg.get("sub_lossless") else st["sub_sigma_S_m"])).AddBox([x0b,y0b,zsb],[x1b,y1b,-st["epi_thickness_um"]], priority=1)
+            csx.AddMaterial("EPI", epsilon=st["sub_eps_r"], kappa=(0.0 if cfg.get("sub_lossless") else st["epi_sigma_S_m"])).AddBox([x0b,y0b,-st["epi_thickness_um"]],[x1b,y1b,0.0], priority=1)
+            csx.AddMaterial("SiO2", epsilon=st["sio2_eps_r"], kappa=0.0).AddBox([x0b,y0b,0.0],[x1b,y1b,st["tm2_z_top_um"]], priority=1)
+            csx.AddMaterial("CapDielEff", epsilon=st["cap_eps_eff"], kappa=0.0).AddBox([x0b,y0b,st["tm2_z_top_um"]],[x1b,y1b,zpt], priority=1)
             csx.AddMetal("SUBGND").AddBox([sg[0],sg[1],0.0],[sg[2],sg[3],0.0], priority=200)
             if cfg.get("metal_model") == "pec":
                 mt2 = csx.AddMetal("TopMetal2_pec")
@@ -135,21 +154,19 @@ def run_level(lv: str, pre: Dict[str, Any], out_root: Path, fg: np.ndarray, nthr
                 else:
                     csx.AddMaterial(f"TopVia2_Array_{ci}", kappa=keff).AddBox([bx[0],bx[1],st["tm1_z_top_um"]],[bx[2],bx[3],st["tm2_z_bot_um"]], priority=210)
             lps = [fd.AddLumpedPort(pi+1, 50.0, [pd[pn]["box_um"][0],pd[pn]["box_um"][1],0.0], [pd[pn]["box_um"][2],pd[pn]["box_um"][3],st["tm2_z_bot_um"]], "z", 1.0 if pi==ei else 0.0, priority=500) for pi, pn in enumerate(pnames)]
-            res = cfg["refined_xy_um"]; xl = [-145.0,-35.0,35.0,145.0]; yl = [-176.0,-158.0,-135.0,108.0,136.0]
-            for pn in pnames: bx=pd[pn]["box_um"]; xl+=[bx[0],bx[2]]; yl+=[bx[1],bx[3]]
-            m.AddLine("x", sorted(set(list(np.arange(-136.0,136.1,res))+xl+[x0a,x1a])))
-            m.AddLine("y", sorted(set(list(np.arange(-174.0,136.1,res))+yl+[y0a,y1a])))
-            m.SetLines("x", SmoothMeshLines(m.GetLines("x"), cfg["outer_xy_um"], ratio=1.35))
-            m.SetLines("y", SmoothMeshLines(m.GetLines("y"), cfg["outer_xy_um"], ratio=1.35))
-            zs = [zsb,-st["epi_thickness_um"],0.0,st["tm1_z_bot_um"],0.5*(st["tm1_z_bot_um"]+st["tm1_z_top_um"]),st["tm1_z_top_um"],0.5*(st["tm1_z_top_um"]+st["tm2_z_bot_um"]),st["tm2_z_bot_um"],0.5*(st["tm2_z_bot_um"]+st["tm2_z_top_um"]),st["tm2_z_top_um"],zpt,zat]
-            m.AddLine("z", sorted(set(zs))); m.SetLines("z", SmoothMeshLines(m.GetLines("z"), 25.0, ratio=1.4))
             if ei == 0:
                 xm, ym = m.GetLines("x"), m.GetLines("y"); hits = []
                 for cl in clusters:
                     bx = cl["box_um"]; hx = int(sum(1 for x in xm if bx[0]<float(x)<bx[2])); hy = int(sum(1 for y in ym if bx[1]<float(y)<bx[3]))
                     hits.append({"box_um":bx,"x_lines_inside":hx,"y_lines_inside":hy})
                     if hx < 2 or hy < 2: raise RuntimeError(f"Disconnected via pillar {bx}: hx={hx}, hy={hy}")
+                zm = m.GetLines("z")
+                pchk = {"pml_pad":pad_n,"margin_xmin_um":round(float(bb[0])-float(xm[8]),2),"margin_xmax_um":round(float(xm[-9])-float(bb[2]),2),"margin_ymin_um":round(float(bb[1])-float(ym[8]),2),"margin_ymax_um":round(float(ym[-9])-float(bb[3]),2),"margin_zmax_um":round(float(zm[-9])-zpt,2)}
+                if pad_n > 0 and min(pchk["margin_xmin_um"],pchk["margin_xmax_um"],pchk["margin_ymin_um"],pchk["margin_ymax_um"],pchk["margin_zmax_um"]) < 60.0:
+                    raise RuntimeError(f"PML_8 margin < 60 um: {pchk}")
+                meta["pml_domain_check"] = pchk
                 meta["via_grid_hits"] = hits
+                print(f"[openEMS {lv}] pml={pchk}", flush=True)
                 meta["mesh_lines"] = {"nx":int(len(xm)),"ny":int(len(ym)),"nz":int(len(m.GetLines("z"))),"total_cells":int(len(xm)*len(ym)*len(m.GetLines("z")))}
                 print(f"[openEMS {lv}] {len(xm)}x{len(ym)}x{len(m.GetLines('z'))}={meta['mesh_lines']['total_cells']:,} | via_hits={hits}", flush=True)
             fd.Run(str(sp), cleanup=False, numThreads=nthr, verbose=1)
